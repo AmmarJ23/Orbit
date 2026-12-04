@@ -13,10 +13,13 @@ const REST_PITCH = deg(-4); // Seated view: screens low, canopy above.
 const CORE_ELEVATION = deg(15); // The core sits this far above the horizon, in the canopy.
 const CEILING = 2.45;
 const SILL = { r: 1.6, y: 1.32 };
-const STATUS = { w: 0.56, h: 0.4, tex: [700, 500], az: [-31, 31, -58, 58, -85, 85], y: 1.15 };
-const PLANET = { w: 0.82, h: 0.5, tex: [1024, 624], y: 1.2 };
+// The console: one curved band of screens on the dash, edge to edge. The planet screen is the
+// centre facet; status screens fill the facets either side, nearest the centre first.
+const CONSOLE = { r: 1.32, y: 1.16, h: 0.46, tilt: deg(-10), facet: deg(25) };
+const PLANET = { w: 0.82, h: CONSOLE.h, tex: [1024, 574] };
+const STATUS = { h: CONSOLE.h, tex: [700, 540], order: [-1, 1, -2, 2, -3, 3] };
 const LAUNCH = { w: 0.44, h: 0.22, tex: [800, 400] };
-const SLOTS = STATUS.az.length;
+const SLOTS = STATUS.order.length;
 const STATE = {
   working: { colour: '#79bfff', label: 'WORKING' },
   waiting: { colour: '#ffc46b', label: 'WAITING ON YOU' },
@@ -238,20 +241,27 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     body.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.018, 5), cable));
   }
 
-  // Terminals. Each is a slim screen on a short stand, its face towards the seat.
+  // Terminals. Console screens sit in one shared housing: a back panel, a top cap and a bottom lip
+  // with a lit edge, and a thin divider where two screens meet. The launch terminal stands alone.
   const glowSpill = colour => {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture, color: colour, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
     sprite.scale.set(1.2, 0.7, 1);
     return sprite;
   };
-  function terminal({ w, h, tex: [tw, th] }, position, yaw, tilt, map) {
+  function terminal({ w, h, tex: [tw, th] }, position, yaw, tilt, { map = null, housed = true } = {}) {
     const unit = new THREE.Group();
     unit.position.copy(position);
     unit.rotation.y = yaw;
-    const frameMesh = new THREE.Mesh(new THREE.BoxGeometry(w + 0.024, h + 0.024, 0.03), bezel);
-    frameMesh.position.z = -0.016;
-    const stand = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.05), frame);
-    stand.position.set(0, -h / 2 - 0.04, -0.06);
+    const part = (pw, ph, pd, x, y, z, material) => { const mesh = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), material); mesh.position.set(x, y, z); unit.add(mesh); };
+    if (housed) {
+      part(w + 0.08, h + 0.09, 0.05, 0, 0, -0.035, frame);
+      part(w + 0.01, 0.03, 0.12, 0, h / 2 + 0.03, -0.03, bezel);
+      part(w + 0.01, 0.03, 0.12, 0, -h / 2 - 0.03, -0.03, bezel);
+      part(w + 0.01, 0.008, 0.008, 0, -h / 2 - 0.047, 0.03, led);
+      for (const side of [-1, 1]) part(0.018, h + 0.06, 0.03, side * w / 2, 0, -0.004, bezel);
+    } else {
+      part(w + 0.024, h + 0.024, 0.03, 0, 0, -0.016, bezel);
+    }
     let canvas = null, ctx = null, texture = map;
     if (!texture) {
       canvas = Object.assign(document.createElement('canvas'), { width: tw, height: th });
@@ -265,20 +275,30 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     glassMesh.position.z = 0.001;
     const spill = glowSpill(0x79bfff);
     spill.position.set(0, -h / 2 - 0.05, 0.12);
-    unit.add(frameMesh, stand, glassMesh, spill);
+    unit.add(glassMesh, spill);
     unit.rotateX(tilt);
     body.add(unit);
-    return { unit, stand, glass: glassMesh, canvas, ctx, texture, spill };
+    return { unit, glass: glassMesh, canvas, ctx, texture, spill };
   }
-  const screens = STATUS.az.map((az, slot) => {
-    const screen = terminal(STATUS, at(deg(az), 1.3, STATUS.y), -deg(az), deg(-10));
+  // A console facet between two angles: its centre and width put its edges on the console circle,
+  // so neighbours meet.
+  const half = Math.asin(PLANET.w / 2 / CONSOLE.r);
+  function facet(from, to) {
+    const centre = at(from, CONSOLE.r, CONSOLE.y).add(at(to, CONSOLE.r, CONSOLE.y)).multiplyScalar(0.5);
+    return { centre, yaw: -(from + to) / 2, w: 2 * CONSOLE.r * Math.sin(Math.abs(to - from) / 2) };
+  }
+  const screens = STATUS.order.map((place, slot) => {
+    const side = Math.sign(place), n = Math.abs(place);
+    const a = side * (half + (n - 1) * CONSOLE.facet), b = side * (half + n * CONSOLE.facet);
+    const { centre, yaw, w } = facet(a, b);
+    const screen = terminal({ ...STATUS, w }, centre, yaw, CONSOLE.tilt);
     screen.glass.userData.action = { type: 'session', slot };
     return Object.assign(screen, { session: null, overflow: 0, key: '', log: [], nextLine: 2 + slot * 0.7 });
   });
 
   // Planet screen: a render target fed by a camera that tracks the chosen planet, with a HUD over it.
-  const feed = new THREE.WebGLRenderTarget(640, 390, { samples: 2 });
-  const planetScreen = terminal(PLANET, at(0, 1.3, PLANET.y), 0, deg(-8), feed.texture);
+  const feed = new THREE.WebGLRenderTarget(640, 358, { samples: 2 });
+  const planetScreen = terminal(PLANET, facet(-half, half).centre, 0, CONSOLE.tilt, { map: feed.texture });
   planetScreen.glass.userData.action = { type: 'planet' };
   const hudCanvas = Object.assign(document.createElement('canvas'), { width: PLANET.tex[0], height: PLANET.tex[1] });
   const hud = { canvas: hudCanvas, ctx: hudCanvas.getContext('2d'), texture: new THREE.CanvasTexture(hudCanvas) };
@@ -290,9 +310,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const trackerAim = new THREE.Vector3();
 
   // Launch terminal: reclined on the dash below the planet screen.
-  const launch = terminal(LAUNCH, at(0, 1.07, 0.9), 0, deg(-38));
+  const launch = terminal(LAUNCH, at(0, 1.02, 0.9), 0, deg(-50), { housed: false });
   launch.glass.userData.action = { type: 'launch' };
-  launch.stand.visible = false;
   const launchState = { prompt: 0, repo: 0, last: null, flash: 0 };
 
   const fill = new THREE.PointLight(0xc4d8ff, 1.6, 0.42, 1);
@@ -386,6 +405,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
         ctx.fillStyle = INK.faint;
         ctx.fillText(`(${Math.floor(time % 60 + 4)}s · esc to interrupt)`, 28 + ctx.measureText(`${glyph} ${verb}… `).width, y + 8);
       }
+    }
+    // Screens whose session is on the tracked planet get an accent frame.
+    if (session?.taskId && session.taskId === targetId) {
+      ctx.strokeStyle = CLAUDE;
+      ctx.lineWidth = 14;
+      ctx.strokeRect(7, 7, W - 14, H - 14);
     }
     scanlines(ctx, W, H);
     screen.texture.needsUpdate = true;
@@ -518,7 +543,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       ctx.fillText(text, x + 24, H - 24);
       x += 24 + ctx.measureText(text).width + 30;
     }
-    if (target) { ctx.textAlign = 'right'; ctx.fillStyle = INK.faint; ctx.fillText('click to fly there', W - 26, H - 24); ctx.textAlign = 'left'; }
+    if (target) { ctx.textAlign = 'right'; ctx.fillStyle = INK.faint; ctx.fillText('click to fly there', W - 44, H - 24); ctx.textAlign = 'left'; }
     ctx.fillStyle = 'rgba(0,0,0,0.06)';
     for (let line = 0; line < H; line += 3) ctx.fillRect(0, line, W, 1);
     hud.texture.needsUpdate = true;
@@ -677,7 +702,10 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     if (!found) return null;
     const action = found.object.userData.action;
     const [u, v] = [found.uv.x, 1 - found.uv.y];
-    if (action.type === 'session') return screens[action.slot].session ? { type: 'session', session: screens[action.slot].session } : null;
+    if (action.type === 'session') {
+      const taskId = screens[action.slot].session?.taskId;
+      return taskId && taskId !== targetId && list().some(target => target.id === taskId) ? { type: 'track', taskId } : null;
+    }
     if (action.type === 'planet') {
       if (list().length > 1 && u < 0.14) return { type: 'step', direction: -1 };
       if (list().length > 1 && u > 0.86) return { type: 'step', direction: 1 };
@@ -718,7 +746,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     click(pointer) {
       const action = hit(pointer);
       if (!action) return null;
-      if (action.type === 'session') return action.session.taskId;
+      if (action.type === 'track') { targetId = action.taskId; drawHud(clock); for (const screen of screens) drawScreen(screen, clock); }
       if (action.type === 'focus') return action.taskId;
       if (action.type === 'step') { step(action.direction); drawHud(clock); }
       if (action.type === 'repo') launchState.repo = (launchState.repo + 1) % REPOS.length;
