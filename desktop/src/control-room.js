@@ -141,7 +141,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     for (const z of [0.45, 1.25]) box(0.12, 0.025, 0.025, side * 1.56, 1.72, z, rail);
     box(0.02, 0.015, 1.1, side * 1.6, 0.03, 0.85, led);
   }
-  for (const x of [-0.6, 0.6]) box(0.05, 0.015, 1.7, x, CEILING - 0.01, 0.55, ledSoft);
+  for (const x of [-0.9, 0.9]) box(0.02, 0.012, 1.7, x, CEILING - 0.01, 0.55, ledSoft);
 
   // Canopy: six ribs from the sill to the ceiling, bowed out at mid height, so the panes are facets.
   const ribs = [-100, -60, -20, 20, 60, 100].map(deg);
@@ -199,37 +199,149 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   for (let i = 0; i < 9; i++) box(0.04, 0.015, 0.04, -0.5 + (i % 3 - 1) * 0.055, 0.656, -0.25 + Math.floor(i / 3) * 0.055, bezel);
   for (const z of [-0.2, -0.1]) { const arm = box(0.02, 0.14, 0.02, 0.5, 0.7, z, rail); arm.rotation.x = deg(14); box(0.05, 0.03, 0.035, 0.5, 0.77, z - 0.015, bezel); }
 
-  // Overhead panel: switch groups with stencilled labels, toggles and indicator lights.
+  // Overhead panel, airliner style: six switch groups, each with a row of lit push buttons, three
+  // toggles with their markings and a knob. The canvas face carries the stencilling; parts are
+  // placed by the same canvas coordinates, so labels and hardware line up. The AGENTS buttons show
+  // the real session states.
   const overhead = new THREE.Group();
   overhead.position.set(0, CEILING - 0.08, -0.05);
   overhead.rotation.x = deg(8);
   body.add(overhead);
   box(1.06, 0.06, 0.74, 0, 0, 0, panel, overhead);
-  const labels = canvasTexture(1024, 720, (g, w, h) => {
-    g.fillStyle = '#273042'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#d7dde8'; g.fillStyle = '#d7dde8'; g.lineWidth = 3;
-    g.font = `bold 30px ${FONT}`; g.textAlign = 'center';
-    const groups = [['POWER', 60, 60], ['COMMS', 370, 60], ['AGENTS', 680, 60], ['SYNC', 60, 390], ['TELEMETRY', 370, 390], ['CANOPY', 680, 390]];
-    for (const [name, x, y] of groups) { g.strokeRect(x, y, 284, 270); g.fillText(name, x + 142, y + 42); }
+  const FACE = { w: 1.02, d: 0.72, px: [1024, 720] };
+  const toPanel = (cx, cy, depth = 0) => new THREE.Vector3((cx / FACE.px[0] - 0.5) * FACE.w, -0.031 - depth, (0.5 - cy / FACE.px[1]) * FACE.d);
+  const LAMP = { blue: '#79bfff', amber: '#ffc46b', green: '#9fe3bf', red: '#ff8a8a' };
+  const GROUPS = [
+    { name: 'POWER', buttons: [['BAT', 'ON', 'blue', 'steady'], ['GEN', 'FAULT', 'amber', 'off'], ['APU', 'AVAIL', 'green', 'steady']], toggles: ['BAT', 'GEN 1', 'GEN 2'], knob: 'BUS' },
+    { name: 'COMMS', buttons: [['VHF', '1', 'green', 'steady'], ['CALL', '', 'amber', 'blink'], ['SAT', 'LINK', 'blue', 'steady']], toggles: ['VHF 1', 'VHF 2', 'SAT'], knob: 'VOL' },
+    { name: 'AGENTS', buttons: [['RUN', '', 'blue', 'working'], ['ASK', '', 'amber', 'waiting'], ['FAIL', '', 'red', 'failed']], toggles: ['AUTO', 'LOG', 'HOOKS'], guard: 'STOP ALL' },
+    { name: 'SYNC', buttons: [['RED', 'MINE', 'green', 'steady'], ['CLICK', 'UP', 'green', 'steady'], ['SYNC', 'BUSY', 'blue', 'blink']], toggles: ['AUTO', 'VPN', 'PUSH'], knob: 'RATE' },
+    { name: 'TELEMETRY', buttons: [['TLM', '', 'green', 'steady'], ['REC', '', 'red', 'blink'], ['GPS', '', 'blue', 'steady']], toggles: ['TLM', 'REC', 'XPDR'], knob: 'MODE' },
+    { name: 'CANOPY', buttons: [['DE', 'FOG', 'amber', 'off'], ['DOME', '', 'green', 'steady'], ['SEAL', 'OK', 'green', 'steady']], toggles: ['DEFOG', 'DOME', 'STRIP'], knob: 'DIM' },
+  ];
+  const groupBox = index => ({ x: 36 + (index % 3) * 328, y: 36 + Math.floor(index / 3) * 336, w: 296, h: 312 });
+  const column = (g, i) => g.x + 58 + i * 90;
+  const ROW = { button: 70, toggle: 168, knob: 266 };
+  const stencil = '#dfe4ec';
+  const faceTexture = canvasTexture(...FACE.px, (g, w, h) => {
+    const base = g.createLinearGradient(0, 0, 0, h);
+    base.addColorStop(0, '#2c333f'); base.addColorStop(1, '#232934');
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    // Screws at the corners and between the groups.
+    const screw = (x, y) => {
+      g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#4a5363'; g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#1a1f28'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 4, y - 4); g.lineTo(x + 4, y + 4); g.stroke();
+    };
+    for (const x of [16, w / 2, w - 16]) for (const y of [16, h / 2, h - 16]) screw(x, y);
+    GROUPS.forEach((group, index) => {
+      const box = groupBox(index);
+      // Group frame with its name set into the top line.
+      g.strokeStyle = stencil; g.lineWidth = 3;
+      g.strokeRect(box.x, box.y, box.w, box.h);
+      g.font = `bold 24px ${FONT}`; g.textAlign = 'center';
+      const width = g.measureText(group.name).width + 20;
+      g.fillStyle = '#29303b'; g.fillRect(box.x + box.w / 2 - width / 2, box.y - 14, width, 28);
+      g.fillStyle = stencil; g.fillText(group.name, box.x + box.w / 2, box.y + 9);
+      // Toggle markings: ON above, the name below, a tick between.
+      group.toggles.forEach((name, i) => {
+        const x = column(box, i), y = box.y + ROW.toggle;
+        g.font = `13px ${FONT}`; g.fillStyle = '#aab3c2'; g.fillText('ON', x, y - 34);
+        g.font = `bold 15px ${FONT}`; g.fillStyle = stencil; g.fillText(name, x, y + 50);
+        g.strokeStyle = '#aab3c2'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 18, y - 28); g.lineTo(x + 18, y - 28); g.stroke();
+      });
+      const y = box.y + ROW.knob, x = column(box, 0);
+      if (group.knob) {
+        // Knob scale: ticks round the lower arc and the name beside it.
+        g.strokeStyle = '#aab3c2'; g.lineWidth = 2;
+        for (let t = 0; t <= 6; t++) {
+          const a = Math.PI * 0.8 + t / 6 * Math.PI * 1.4;
+          g.beginPath(); g.moveTo(x + Math.cos(a) * 28, y + Math.sin(a) * 28); g.lineTo(x + Math.cos(a) * 34, y + Math.sin(a) * 34); g.stroke();
+        }
+        g.font = `bold 15px ${FONT}`; g.fillStyle = stencil; g.textAlign = 'left'; g.fillText(group.knob, x + 46, y + 6);
+        // A small placard on the right.
+        g.strokeStyle = '#5b6576'; g.strokeRect(box.x + 170, y - 18, 108, 36);
+        g.font = `12px ${FONT}`; g.fillStyle = '#aab3c2'; g.fillText(index % 2 ? 'NORM  ALT' : 'AUTO  MAN', box.x + 180, y + 5);
+      } else {
+        // Guarded switch: hatched surround in yellow and black.
+        g.save(); g.beginPath(); g.rect(x - 38, y - 30, 76, 60); g.rect(x - 28, y - 22, 56, 44); g.clip('evenodd');
+        for (let i = -80; i < 80; i += 14) { g.fillStyle = (i / 14) % 2 ? '#e8c547' : '#1a1f28'; g.beginPath(); g.moveTo(x + i, y - 30); g.lineTo(x + i + 14, y - 30); g.lineTo(x + i - 46, y + 30); g.lineTo(x + i - 60, y + 30); g.fill(); }
+        g.restore();
+        g.font = `bold 16px ${FONT}`; g.fillStyle = '#ff8a8a'; g.textAlign = 'left'; g.fillText(group.guard, x + 50, y + 6);
+      }
+      g.textAlign = 'left';
+    });
   });
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 0.72), new THREE.MeshStandardMaterial({ map: labels, roughness: 0.7, metalness: 0.3 }));
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(FACE.w, FACE.d), new THREE.MeshStandardMaterial({ map: faceTexture, roughness: 0.75, metalness: 0.25 }));
   face.rotation.x = Math.PI / 2;
   face.position.y = -0.031;
   overhead.add(face);
-  const indicators = [];
-  const lampColours = ['#79bfff', '#ffc46b', '#9fe3bf', '#ff8a8a', CLAUDE];
-  for (let group = 0; group < 6; group++) {
-    const gx = -0.51 + 0.06 + (group % 3) * 0.303 + 0.139;
-    const gz = -0.36 + (group < 3 ? 0.06 : 0.385) + 0.16;
-    for (let i = 0; i < 3; i++) {
-      const toggle = box(0.016, 0.05, 0.016, gx - 0.07 + i * 0.07, -0.055, gz, rail, overhead);
-      toggle.rotation.x = (group + i) % 2 ? 0.45 : -0.45;
-      const lamp = new THREE.Mesh(new THREE.PlaneGeometry(0.035, 0.02), new THREE.MeshBasicMaterial({ color: lampColours[(group * 3 + i) % lampColours.length], toneMapped: false, transparent: true }));
-      lamp.rotation.x = Math.PI / 2;
-      lamp.position.set(gx - 0.07 + i * 0.07, -0.033, gz + 0.07);
-      overhead.add(lamp);
-      indicators.push({ lamp, phase: hash(`${group}:${i}`) % 100 / 16, blink: (group * 3 + i) % 4 === 0 });
+  // A raised rim round the face.
+  for (const [w, d, x, z] of [[1.06, 0.02, 0, 0.36], [1.06, 0.02, 0, -0.36], [0.02, 0.74, 0.52, 0], [0.02, 0.74, -0.52, 0]]) box(w, 0.016, d, x, -0.036, z, frame, overhead);
+  // Lit push buttons: a two-line legend that glows in its colour when on.
+  const legendTexture = (top, bottom) => canvasTexture(128, 128, (g, w) => {
+    g.fillStyle = '#06080c'; g.fillRect(0, 0, w, w);
+    g.strokeStyle = '#2a303a'; g.lineWidth = 6; g.strokeRect(3, 3, w - 6, w - 6);
+    g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.font = `bold ${bottom ? 30 : 36}px ${FONT}`;
+    if (bottom) { g.fillText(top, w / 2, 56); g.fillText(bottom, w / 2, 96); } else g.fillText(top, w / 2, 76);
+  });
+  const buttons = [];
+  const collar = new THREE.CylinderGeometry(0.011, 0.013, 0.012, 12);
+  const bat = new THREE.CylinderGeometry(0.0032, 0.0052, 0.03, 8).translate(0, -0.015, 0);
+  const tip = new THREE.SphereGeometry(0.0058, 8, 6);
+  const knobGeometry = new THREE.CylinderGeometry(0.019, 0.022, 0.018, 16);
+  const guardMaterial = new THREE.MeshStandardMaterial({ color: 0xc8352b, roughness: 0.4, metalness: 0.1, transparent: true, opacity: 0.85 });
+  GROUPS.forEach((group, index) => {
+    const boxAt = groupBox(index);
+    group.buttons.forEach(([top, bottom, colour, mode], i) => {
+      const at = toPanel(column(boxAt, i), boxAt.y + ROW.button);
+      box(0.066, 0.014, 0.066, at.x, at.y - 0.007, at.z, frame, overhead);
+      const material = new THREE.MeshBasicMaterial({ map: legendTexture(top, bottom), color: LAMP[colour], toneMapped: false });
+      const cap = new THREE.Mesh(new THREE.PlaneGeometry(0.056, 0.056), material);
+      cap.rotation.x = Math.PI / 2;
+      cap.position.set(at.x, at.y - 0.0145, at.z);
+      overhead.add(cap);
+      buttons.push({ material, colour: new THREE.Color(LAMP[colour]), mode, phase: hash(`${index}:${i}`) % 100 / 16 });
+    });
+    group.toggles.forEach((name, i) => {
+      const at = toPanel(column(boxAt, i), boxAt.y + ROW.toggle);
+      const base = new THREE.Mesh(collar, bezel);
+      base.position.set(at.x, at.y - 0.006, at.z);
+      const lever = new THREE.Mesh(bat, rail);
+      lever.position.set(at.x, at.y - 0.012, at.z);
+      lever.rotation.x = hash(`${group.name}${name}`) % 3 ? 0.5 : -0.5;
+      const ball = new THREE.Mesh(tip, rail);
+      ball.position.y = -0.03;
+      lever.add(ball);
+      overhead.add(base, lever);
+    });
+    const at = toPanel(column(boxAt, 0), boxAt.y + ROW.knob);
+    if (group.knob) {
+      const knob = new THREE.Group();
+      knob.position.set(at.x, at.y - 0.009, at.z);
+      knob.rotation.y = (hash(group.name) % 5) * 0.5;
+      knob.add(new THREE.Mesh(knobGeometry, bezel));
+      const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.003, 0.018), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      pointer.position.set(0, -0.009, 0.009);
+      knob.add(pointer);
+      overhead.add(knob);
+    } else {
+      // The guarded switch: a toggle under a red hinged cover.
+      const lever = new THREE.Mesh(bat, rail);
+      lever.position.set(at.x, at.y - 0.008, at.z);
+      const cover = box(0.05, 0.028, 0.05, at.x, at.y - 0.016, at.z, guardMaterial, overhead);
+      cover.rotation.x = 0.12;
+      overhead.add(lever);
     }
+  });
+  // Two reading lights at the front corners of the panel.
+  for (const side of [-1, 1]) {
+    const lampHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.02, 14), frame);
+    lampHousing.position.set(side * 0.44, -0.04, -0.33);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.024, 14), new THREE.MeshBasicMaterial({ color: 0xfff1d6, toneMapped: false }));
+    lens.rotation.x = Math.PI / 2;
+    lens.position.set(side * 0.44, -0.0505, -0.33);
+    overhead.add(lampHousing, lens);
   }
 
   // Cable bundles from the overhead panel across the ceiling and down the back corners.
@@ -396,7 +508,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   }
   function drag(dx, dy) {
     look.yawTo = THREE.MathUtils.clamp(look.yawTo - dx * 0.004, -1.35, 1.35);
-    look.pitchTo = THREE.MathUtils.clamp(look.pitchTo + dy * 0.003, -0.85, 1.15);
+    look.pitchTo = THREE.MathUtils.clamp(look.pitchTo + dy * 0.003, -0.85, 1.4);
   }
 
   // Status screens: Claude Code CLI type on a lit dark-blue panel, with faint scanlines.
@@ -706,7 +818,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     planetScreen.spill.material.opacity = 0.1;
     launch.spill.material.opacity = 0.08;
     launchState.flash -= delta;
-    for (const { lamp, phase, blink } of indicators) lamp.material.opacity = blink ? (Math.sin(time * 2.2 + phase) > 0 ? 1 : 0.15) : 0.9;
+    for (const { material, colour, mode, phase } of buttons) {
+      const blink = Math.sin(time * 2.2 + phase) > 0;
+      const count = state => sessions.some(session => session.state === state);
+      const on = mode === 'steady' || (mode === 'blink' && blink) || (mode === 'waiting' ? count('waiting') && blink : STATE[mode] && count(mode));
+      material.color.copy(colour).multiplyScalar(on ? 1 : 0.12);
+    }
     // Canvases redraw a few times a second: enough for the spinner, cheap on the GPU.
     redraw -= delta;
     if (redraw <= 0) {
