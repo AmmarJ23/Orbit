@@ -404,36 +404,44 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     g.textAlign = 'left';
   };
 
-  // Centre pedestal: carbon sides with chrome edges, a mode dial, two thrust levers in slotted
-  // tracks, a row of lit buttons and a scroll wheel. Top of the canvas is the dash end.
-  const PED = { w: 0.34, d: 0.73, px: [480, 1030], top: 0.5, z: -0.62 };
-  box(0.36, PED.top, 0.75, 0, PED.top / 2, PED.z, dash);
-  for (const x of [-0.18, 0.18]) box(0.012, 0.012, 0.75, x, PED.top, PED.z, rail);
-  for (const x of [-0.181, 0.181]) box(0.006, 0.01, 0.74, x, 0.03, PED.z, led);
-  const SLOT = { x: [170, 310], from: 330, to: 640 };
+  // Centre pedestal: a wide, shallow console against the dash, laid out left to right: a mode dial
+  // with two toggles, two thrust levers in slotted tracks, and the systems buttons over a nameplate
+  // and scroll wheel. Carbon sides with chrome edges. Top of the canvas is the dash end.
+  const PED = { w: 0.72, d: 0.4, px: [1040, 580], top: 0.5, z: -0.78 };
+  box(PED.w + 0.02, PED.top, PED.d + 0.02, 0, PED.top / 2, PED.z, dash);
+  for (const x of [-1, 1]) box(0.012, 0.012, PED.d + 0.02, x * (PED.w / 2 + 0.01), PED.top, PED.z, rail);
+  box(PED.w + 0.02, 0.012, 0.012, 0, PED.top, PED.z + PED.d / 2 + 0.01, rail);
+  box(PED.w, 0.01, 0.006, 0, 0.03, PED.z + PED.d / 2 + 0.011, led);
+  const SLOT = { x: [470, 590], from: 120, to: 450 };
   const ped = consoleFace({ ...PED, centre: new THREE.Vector3(0, PED.top + 0.001, PED.z), draw: (g, W, H) => {
-    frameGroup(g, 30, 46, W - 60, 220, 'MODE');
-    scale(g, W / 2, 160, 52, Math.PI * 0.8, Math.PI * 2.2, 8, ['SAFE', 'AUTO', 'MAN']);
-    frameGroup(g, 30, 296, W - 60, 420, 'THRUST');
+    frameGroup(g, 30, 40, 300, 500, 'MODE');
+    scale(g, 180, 210, 78, Math.PI * 0.8, Math.PI * 2.2, 8, ['SAFE', 'AUTO', 'MAN']);
+    g.font = `bold 15px ${FONT}`; g.fillStyle = stencil; g.textAlign = 'center';
+    g.fillText('PARK', 120, 500); g.fillText('BRAKE', 240, 500);
+    g.font = `12px ${FONT}`; g.fillStyle = '#aab3c2'; g.fillText('ON', 120, 400); g.fillText('ON', 240, 400);
+    frameGroup(g, 360, 40, 340, 500, 'THRUST');
     for (const [i, x] of SLOT.x.entries()) {
       g.fillStyle = '#0d1016'; g.fillRect(x - 14, SLOT.from, 28, SLOT.to - SLOT.from);
       g.strokeStyle = '#596274'; g.lineWidth = 2; g.strokeRect(x - 14, SLOT.from, 28, SLOT.to - SLOT.from);
       for (let t = 0; t <= 6; t++) { const y = SLOT.from + 12 + t * (SLOT.to - SLOT.from - 24) / 6; g.beginPath(); g.moveTo(x + 20, y); g.lineTo(x + (t % 3 ? 28 : 36), y); g.stroke(); }
-      g.font = `bold 18px ${FONT}`; g.fillStyle = stencil; g.textAlign = 'center'; g.fillText(String(i + 1), x, SLOT.to + 34);
+      g.font = `bold 18px ${FONT}`; g.fillStyle = stencil; g.textAlign = 'center'; g.fillText(String(i + 1), x, SLOT.to + 40);
     }
     g.font = `bold 14px ${FONT}`; g.fillStyle = '#aab3c2'; g.textAlign = 'left';
-    g.fillText('MAX', 46, SLOT.from + 14); g.fillText('IDLE', 46, SLOT.to - 4);
-    frameGroup(g, 30, 746, W - 60, 130, 'SYSTEMS');
-    frameGroup(g, 30, 906, W - 60, 96, null);
-    g.font = `bold 26px ${FONT}`; g.fillStyle = CLAUDE; g.fillText('✻', 54, 964);
-    g.fillStyle = stencil; g.fillText('ORBIT', 92, 964);
-    g.font = `13px ${FONT}`; g.fillStyle = '#aab3c2'; g.fillText('SCROLL', 330, 990);
+    g.fillText('MAX', 380, SLOT.from + 14); g.fillText('IDLE', 380, SLOT.to - 4);
+    frameGroup(g, 730, 40, 280, 250, 'SYSTEMS');
+    frameGroup(g, 730, 320, 280, 220, null);
+    g.font = `bold 30px ${FONT}`; g.fillStyle = CLAUDE; g.fillText('✻', 756, 446);
+    g.fillStyle = stencil; g.fillText('ORBIT', 798, 446);
+    g.font = `13px ${FONT}`; g.fillStyle = '#aab3c2'; g.textAlign = 'center'; g.fillText('SCROLL', 960, 520);
+    g.textAlign = 'left';
   } });
-  upKnob(ped(240, 160), 0.7, 2);
+  upKnob(ped(180, 210), 0.7, 2);
+  upToggle(ped(120, 450), 0.45);
+  upToggle(ped(240, 450), -0.45);
   for (const [i, x] of SLOT.x.entries()) {
-    // A thrust lever: a shaft from the slot and a grip across its top, tipped forward.
+    // A thrust lever: a shaft from the slot and a grip across its top, tipped towards the seat.
     const lever = new THREE.Group();
-    lever.position.copy(ped(x, i ? 470 : 430));
+    lever.position.copy(ped(x, i ? 300 : 250));
     lever.rotation.x = 0.3;
     const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.11, 0.016), rail);
     shaft.position.y = 0.055;
@@ -446,10 +454,10 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     lever.add(shaft, grip, cap);
     body.add(lever);
   }
-  [['DOCK', '', 'green', 'steady'], ['HOLD', '', 'amber', 'off'], ['LNCH', 'ARM', 'blue', 'blink']].forEach((legend, i) => litButton(ped(120 + i * 120, 820), legend));
+  [['DOCK', '', 'green', 'steady'], ['HOLD', '', 'amber', 'off'], ['LNCH', 'ARM', 'blue', 'blink']].forEach((legend, i) => litButton(ped(785 + i * 85, 170), legend));
   const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.02, 18), rubber);
   wheel.rotation.z = Math.PI / 2;
-  wheel.position.copy(ped(370, 955, 0.012));
+  wheel.position.copy(ped(960, 440, 0.012));
   body.add(wheel);
 
   // Side consoles: a sloped front, a stencilled face, and an armrest pad at the seat end.
