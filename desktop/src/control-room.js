@@ -730,11 +730,13 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // a PROMPT knob and a lit LAUNCH button in a hatched surround. Knobs and button are clickable.
   const PANEL = { w: 0.72, h: 0.3, px: [1152, 480] };
   const launchUnit = new THREE.Group();
-  // Its far edge rests on the dash top, under the sightline to the planet screen's strip; it lies
-  // back at 70 degrees and clears the fascia.
+  // It lies back at 70 degrees on two brackets above the fascia. Its far edge stays under the
+  // sightline to the planet screen's strip, and its whole back clears the carbon dash top.
   const RECLINE = deg(70);
-  launchUnit.position.copy(at(0, 1.05 - PANEL.h / 2 * Math.sin(RECLINE), 0.87 - PANEL.h / 2 * Math.cos(RECLINE)));
+  const FAR = { r: 0.99, y: 0.9 };
+  launchUnit.position.copy(at(0, FAR.r - PANEL.h / 2 * Math.sin(RECLINE), FAR.y - PANEL.h / 2 * Math.cos(RECLINE)));
   launchUnit.rotateX(-RECLINE);
+  for (const x of [-0.25, 0.25]) box(0.05, 0.1, 0.05, x, 0.82, -0.93, frame);
   body.add(launchUnit);
   const onPanel = (cx, cy, z = 0) => new THREE.Vector3((cx / PANEL.px[0] - 0.5) * PANEL.w, (0.5 - cy / PANEL.px[1]) * PANEL.h, z);
   const panelBack = new THREE.Mesh(new THREE.BoxGeometry(PANEL.w + 0.02, PANEL.h + 0.02, 0.03), frame);
