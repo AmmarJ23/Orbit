@@ -176,29 +176,6 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     arcBox(a, 0.985, 0.785, 2 * 1.0 * Math.sin(deg(5)) + 0.02, 0.014, 0.014, led);
   }
 
-  // Centre tunnel, supercar style: carbon, two levers, a dial and a row of small lights.
-  box(0.36, 0.5, 0.75, 0, 0.25, -0.62, dash);
-  const lever = new THREE.Group();
-  for (const x of [-0.06, 0.06]) {
-    const arm = box(0.025, 0.2, 0.025, x, 0.6, -0.52, rail, lever);
-    arm.rotation.x = deg(-18);
-    box(0.06, 0.04, 0.05, x, 0.7, -0.55, bezel, lever);
-    box(0.062, 0.008, 0.052, x, 0.722, -0.55, led, lever);
-  }
-  body.add(lever);
-  const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.03, 12), bezel);
-  dial.position.set(0, 0.515, -0.82);
-  body.add(dial);
-  box(0.004, 0.008, 0.05, 0, 0.532, -0.82, led).rotation.y = 0.6;
-
-  // Side consoles by the seat: a keypad on the left, a throttle quadrant on the right.
-  for (const side of [-1, 1]) {
-    box(0.22, 0.62, 0.8, side * 0.5, 0.31, -0.05, shell);
-    box(0.23, 0.03, 0.81, side * 0.5, 0.635, -0.05, dash);
-  }
-  for (let i = 0; i < 9; i++) box(0.04, 0.015, 0.04, -0.5 + (i % 3 - 1) * 0.055, 0.656, -0.25 + Math.floor(i / 3) * 0.055, bezel);
-  for (const z of [-0.2, -0.1]) { const arm = box(0.02, 0.14, 0.02, 0.5, 0.7, z, rail); arm.rotation.x = deg(14); box(0.05, 0.03, 0.035, 0.5, 0.77, z - 0.015, bezel); }
-
   // Overhead panel, airliner style: six switch groups, each with a row of lit push buttons, three
   // toggles with their markings and a knob. The canvas face carries the stencilling; parts are
   // placed by the same canvas coordinates, so labels and hardware line up. The AGENTS buttons show
@@ -343,6 +320,214 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     lens.position.set(side * 0.44, -0.0505, -0.33);
     overhead.add(lampHousing, lens);
   }
+
+  // Lower consoles, in the overhead panel's style: a canvas face with the stencilling, and hardware
+  // placed by the same canvas coordinates. A centre pedestal between the knees, and a console on
+  // each side of the seat.
+  const leather = new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.95, metalness: 0.05 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x14181e, roughness: 0.9 });
+  const keyTexture = label => canvasTexture(64, 64, (g, w) => {
+    g.fillStyle = '#2a303b'; g.fillRect(0, 0, w, w);
+    g.fillStyle = '#e6eaf0'; g.textAlign = 'center'; g.font = `bold ${label.length > 1 ? 18 : 30}px ${FONT}`;
+    g.fillText(label, w / 2, label.length > 1 ? 39 : 43);
+  });
+  function frameGroup(g, x, y, w, h, name) {
+    g.strokeStyle = stencil; g.lineWidth = 3;
+    g.strokeRect(x, y, w, h);
+    if (!name) return;
+    g.font = `bold 22px ${FONT}`; g.textAlign = 'center';
+    const width = g.measureText(name).width + 18;
+    g.fillStyle = '#29303b'; g.fillRect(x + w / 2 - width / 2, y - 13, width, 26);
+    g.fillStyle = stencil; g.fillText(name, x + w / 2, y + 8);
+    g.textAlign = 'left';
+  }
+  // A horizontal face on top of a console. Returns a mapping from canvas pixels to room points.
+  function consoleFace({ w, d, px, centre, draw }) {
+    const texture = canvasTexture(px[0], px[1], (g, W, H) => {
+      const base = g.createLinearGradient(0, 0, 0, H);
+      base.addColorStop(0, '#2c333f'); base.addColorStop(1, '#232934');
+      g.fillStyle = base; g.fillRect(0, 0, W, H);
+      for (const x of [14, W - 14]) for (const y of [14, H - 14]) {
+        g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, y, 8, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#4a5363'; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
+      }
+      draw(g, W, H);
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: texture, roughness: 0.75, metalness: 0.25 }));
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.copy(centre);
+    body.add(mesh);
+    return (cx, cy, lift = 0) => new THREE.Vector3(centre.x + (cx / px[0] - 0.5) * w, centre.y + lift, centre.z + (cy / px[1] - 0.5) * d);
+  }
+  const litButton = (p, [top, bottom, colour, mode]) => {
+    box(0.05, 0.012, 0.05, p.x, p.y + 0.006, p.z, frame);
+    const material = new THREE.MeshBasicMaterial({ map: legendTexture(top, bottom), color: LAMP[colour], toneMapped: false });
+    const cap = new THREE.Mesh(new THREE.PlaneGeometry(0.042, 0.042), material);
+    cap.rotation.x = -Math.PI / 2;
+    cap.position.set(p.x, p.y + 0.0125, p.z);
+    body.add(cap);
+    buttons.push({ material, colour: new THREE.Color(LAMP[colour]), mode, phase: hash(`${top}${p.x}`) % 100 / 16 });
+  };
+  const upToggle = (p, tilt) => {
+    const base = new THREE.Mesh(collar, bezel);
+    base.position.set(p.x, p.y + 0.006, p.z);
+    const lever = new THREE.Mesh(bat, rail);
+    lever.position.set(p.x, p.y + 0.012, p.z);
+    lever.rotation.x = Math.PI + tilt;
+    const ball = new THREE.Mesh(tip, rail);
+    ball.position.y = -0.03;
+    lever.add(ball);
+    body.add(base, lever);
+  };
+  const upKnob = (p, turn, size = 1) => {
+    const knob = new THREE.Group();
+    knob.position.set(p.x, p.y + 0.009 * size, p.z);
+    knob.scale.setScalar(size);
+    knob.rotation.y = turn;
+    knob.add(new THREE.Mesh(knobGeometry, bezel));
+    const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.003, 0.018), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    pointer.position.set(0, 0.009, -0.009);
+    knob.add(pointer);
+    body.add(knob);
+  };
+  const scale = (g, x, y, r, from, to, ticks, labels = []) => {
+    g.strokeStyle = '#aab3c2'; g.lineWidth = 2;
+    for (let t = 0; t <= ticks; t++) {
+      const a = from + t / ticks * (to - from);
+      g.beginPath(); g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); g.lineTo(x + Math.cos(a) * (r + 7), y + Math.sin(a) * (r + 7)); g.stroke();
+    }
+    g.font = `bold 13px ${FONT}`; g.fillStyle = stencil; g.textAlign = 'center';
+    labels.forEach((label, i) => {
+      const a = from + i / (labels.length - 1) * (to - from);
+      g.fillText(label, x + Math.cos(a) * (r + 26), y + Math.sin(a) * (r + 26) + 5);
+    });
+    g.textAlign = 'left';
+  };
+
+  // Centre pedestal: carbon sides with chrome edges, a mode dial, two thrust levers in slotted
+  // tracks, a row of lit buttons and a scroll wheel. Top of the canvas is the dash end.
+  const PED = { w: 0.34, d: 0.73, px: [480, 1030], top: 0.5, z: -0.62 };
+  box(0.36, PED.top, 0.75, 0, PED.top / 2, PED.z, dash);
+  for (const x of [-0.18, 0.18]) box(0.012, 0.012, 0.75, x, PED.top, PED.z, rail);
+  for (const x of [-0.181, 0.181]) box(0.006, 0.01, 0.74, x, 0.03, PED.z, led);
+  const SLOT = { x: [170, 310], from: 330, to: 640 };
+  const ped = consoleFace({ ...PED, centre: new THREE.Vector3(0, PED.top + 0.001, PED.z), draw: (g, W, H) => {
+    frameGroup(g, 30, 46, W - 60, 220, 'MODE');
+    scale(g, W / 2, 160, 52, Math.PI * 0.8, Math.PI * 2.2, 8, ['SAFE', 'AUTO', 'MAN']);
+    frameGroup(g, 30, 296, W - 60, 420, 'THRUST');
+    for (const [i, x] of SLOT.x.entries()) {
+      g.fillStyle = '#0d1016'; g.fillRect(x - 14, SLOT.from, 28, SLOT.to - SLOT.from);
+      g.strokeStyle = '#596274'; g.lineWidth = 2; g.strokeRect(x - 14, SLOT.from, 28, SLOT.to - SLOT.from);
+      for (let t = 0; t <= 6; t++) { const y = SLOT.from + 12 + t * (SLOT.to - SLOT.from - 24) / 6; g.beginPath(); g.moveTo(x + 20, y); g.lineTo(x + (t % 3 ? 28 : 36), y); g.stroke(); }
+      g.font = `bold 18px ${FONT}`; g.fillStyle = stencil; g.textAlign = 'center'; g.fillText(String(i + 1), x, SLOT.to + 34);
+    }
+    g.font = `bold 14px ${FONT}`; g.fillStyle = '#aab3c2'; g.textAlign = 'left';
+    g.fillText('MAX', 46, SLOT.from + 14); g.fillText('IDLE', 46, SLOT.to - 4);
+    frameGroup(g, 30, 746, W - 60, 130, 'SYSTEMS');
+    frameGroup(g, 30, 906, W - 60, 96, null);
+    g.font = `bold 26px ${FONT}`; g.fillStyle = CLAUDE; g.fillText('✻', 54, 964);
+    g.fillStyle = stencil; g.fillText('ORBIT', 92, 964);
+    g.font = `13px ${FONT}`; g.fillStyle = '#aab3c2'; g.fillText('SCROLL', 330, 990);
+  } });
+  upKnob(ped(240, 160), 0.7, 2);
+  for (const [i, x] of SLOT.x.entries()) {
+    // A thrust lever: a shaft from the slot and a grip across its top, tipped forward.
+    const lever = new THREE.Group();
+    lever.position.copy(ped(x, i ? 470 : 430));
+    lever.rotation.x = 0.3;
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.11, 0.016), rail);
+    shaft.position.y = 0.055;
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.075, 12), rubber);
+    grip.rotation.z = Math.PI / 2;
+    grip.position.y = 0.115;
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0165, 0.0165, 0.008, 12), led);
+    cap.rotation.z = Math.PI / 2;
+    cap.position.set((i ? 1 : -1) * 0.04, 0.115, 0);
+    lever.add(shaft, grip, cap);
+    body.add(lever);
+  }
+  [['DOCK', '', 'green', 'steady'], ['HOLD', '', 'amber', 'off'], ['LNCH', 'ARM', 'blue', 'blink']].forEach((legend, i) => litButton(ped(120 + i * 120, 820), legend));
+  const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.02, 18), rubber);
+  wheel.rotation.z = Math.PI / 2;
+  wheel.position.copy(ped(370, 955, 0.012));
+  body.add(wheel);
+
+  // Side consoles: a sloped front, a stencilled face, and an armrest pad at the seat end.
+  const SIDE = { w: 0.21, d: 0.56, px: [300, 800], top: 0.65, z: -0.17 };
+  for (const side of [-1, 1]) {
+    box(0.22, 0.62, 0.8, side * 0.5, 0.31, -0.05, shell);
+    box(0.23, 0.03, 0.81, side * 0.5, 0.635, -0.05, dash);
+    box(0.2, 0.05, 0.22, side * 0.5, 0.675, 0.22, leather);
+    box(0.19, 0.01, 0.21, side * 0.5, 0.702, 0.22, leather);
+    box(0.006, 0.008, 0.8, side * 0.389, 0.03, -0.05, led);
+  }
+  // Left: a status display, a keypad and two toggles.
+  const left = consoleFace({ ...SIDE, centre: new THREE.Vector3(-0.5, SIDE.top + 0.001, SIDE.z), draw: (g, W) => {
+    frameGroup(g, 22, 36, W - 44, 200, 'STATUS');
+    frameGroup(g, 22, 270, W - 44, 330, 'ENTRY');
+    frameGroup(g, 22, 636, W - 44, 140, 'LIGHTS');
+    g.font = `bold 14px ${FONT}`; g.fillStyle = stencil; g.textAlign = 'center';
+    g.fillText('NAV', 100, 752); g.fillText('STROBE', 200, 752);
+    g.fillStyle = '#aab3c2'; g.font = `12px ${FONT}`; g.fillText('ON', 100, 666); g.fillText('ON', 200, 666);
+    g.textAlign = 'left';
+  } });
+  const miniCanvas = Object.assign(document.createElement('canvas'), { width: 256, height: 192 });
+  const mini = { canvas: miniCanvas, ctx: miniCanvas.getContext('2d'), texture: new THREE.CanvasTexture(miniCanvas) };
+  mini.texture.colorSpace = THREE.SRGBColorSpace;
+  const miniCentre = left(150, 140, 0.012);
+  box(0.16, 0.012, 0.125, miniCentre.x, miniCentre.y - 0.006, miniCentre.z, frame);
+  const miniGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.145, 0.108), new THREE.MeshBasicMaterial({ map: mini.texture, toneMapped: false }));
+  miniGlass.rotation.x = -Math.PI / 2;
+  miniGlass.position.copy(miniCentre).setY(miniCentre.y + 0.0005);
+  body.add(miniGlass);
+  ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLR', '0', 'ENT'].forEach((label, i) => {
+    const p = left(80 + (i % 3) * 70, 320 + Math.floor(i / 3) * 72);
+    box(0.042, 0.012, 0.042, p.x, p.y + 0.006, p.z, frame);
+    const cap = new THREE.Mesh(new THREE.PlaneGeometry(0.038, 0.038), new THREE.MeshStandardMaterial({ map: keyTexture(label), roughness: 0.6 }));
+    cap.rotation.x = -Math.PI / 2;
+    cap.position.set(p.x, p.y + 0.0125, p.z);
+    body.add(cap);
+  });
+  upToggle(left(100, 705), 0.45);
+  upToggle(left(200, 705), -0.45);
+  // Right: a side stick, a trim wheel and the autopilot buttons.
+  const right = consoleFace({ ...SIDE, centre: new THREE.Vector3(0.5, SIDE.top + 0.001, SIDE.z), draw: (g, W) => {
+    frameGroup(g, 22, 36, W - 44, 330, 'STICK');
+    g.strokeStyle = '#596274'; g.lineWidth = 2;
+    g.beginPath(); g.arc(150, 220, 70, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(150, 140); g.lineTo(150, 300); g.moveTo(70, 220); g.lineTo(230, 220); g.stroke();
+    frameGroup(g, 22, 400, W - 44, 200, 'TRIM');
+    g.fillStyle = '#0d1016'; g.fillRect(120, 440, 60, 130);
+    g.font = `bold 13px ${FONT}`; g.fillStyle = '#aab3c2'; g.textAlign = 'center';
+    g.fillText('NOSE DN', 150, 434 + 0); g.fillText('NOSE UP', 150, 590);
+    frameGroup(g, 22, 636, W - 44, 140, 'AUTO');
+    g.textAlign = 'left';
+  } });
+  const stickBase = right(150, 220);
+  const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.03, 14), rubber);
+  boot.position.copy(stickBase).setY(stickBase.y + 0.015);
+  const stick = new THREE.Group();
+  stick.position.copy(stickBase).setY(stickBase.y + 0.03);
+  stick.rotation.x = 0.12;
+  const gripMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.02, 0.12, 12), rubber);
+  gripMesh.position.y = 0.06;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.021, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), rubber);
+  head.position.y = 0.12;
+  const press = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.006, 10), new THREE.MeshStandardMaterial({ color: 0xc8352b, roughness: 0.4 }));
+  press.position.set(0.004, 0.14, 0);
+  const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.025, 0.01), bezel);
+  trigger.position.set(0, 0.09, -0.02);
+  stick.add(gripMesh, head, press, trigger);
+  body.add(boot, stick);
+  const trimAt = right(150, 505, 0.012);
+  const trim = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.026, 24), rubber);
+  trim.rotation.z = Math.PI / 2;
+  trim.position.copy(trimAt).setY(trimAt.y - 0.03);
+  const mark = new THREE.Mesh(new THREE.BoxGeometry(0.027, 0.004, 0.006), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  mark.position.set(0, 0.05, 0);
+  trim.add(mark);
+  body.add(trim);
+  [['AP', 'ON', 'green', 'steady'], ['A/THR', '', 'blue', 'steady']].forEach((legend, i) => litButton(right(100 + i * 100, 710), legend));
 
   // Cable bundles from the overhead panel across the ceiling and down the back corners.
   for (const side of [-1, 1]) for (const offset of [0, 0.05]) {
@@ -755,6 +940,30 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     launch.texture.needsUpdate = true;
   }
 
+  // The left console's small display: sessions by state, in the CLI's type.
+  function drawMini(time) {
+    const { ctx } = mini;
+    const W = 256, H = 192;
+    ctx.fillStyle = '#121a26'; ctx.fillRect(0, 0, W, H);
+    ctx.font = `bold 20px ${FONT}`;
+    ctx.fillStyle = CLAUDE; ctx.fillText('✻', 14, 30);
+    ctx.fillStyle = INK.text; ctx.fillText('AGENTS', 40, 30);
+    ctx.textAlign = 'right'; ctx.fillStyle = INK.faint; ctx.fillText(String(sessions.length), W - 14, 30); ctx.textAlign = 'left';
+    ctx.font = `17px ${FONT}`;
+    Object.keys(STATE).forEach((state, i) => {
+      const n = sessions.filter(session => session.state === state).length;
+      const y = 64 + i * 32;
+      ctx.globalAlpha = n ? (state === 'waiting' ? 0.6 + 0.4 * Math.sin(time * 3) : 1) : 0.35;
+      ctx.fillStyle = STATE[state].colour;
+      ctx.beginPath(); ctx.arc(22, y - 6, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillText(STATE[state].label.toLowerCase(), 38, y);
+      ctx.textAlign = 'right'; ctx.fillText(String(n), W - 14, y); ctx.textAlign = 'left';
+    });
+    ctx.globalAlpha = 1;
+    scanlines(ctx, W, H);
+    mini.texture.needsUpdate = true;
+  }
+
   // Sessions: waiting first, so the screens nearest the centre hold what needs you.
   function setSessions(next, nameOf) {
     sessions = next;
@@ -831,6 +1040,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       for (const screen of screens) drawScreen(screen, time);
       drawHud(time);
       drawLaunch(time);
+      drawMini(time);
     }
   }
   // Draws the planet feed. The screen it lands on is hidden for that pass.
