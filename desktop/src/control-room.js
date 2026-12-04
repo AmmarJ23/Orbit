@@ -407,7 +407,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // Centre pedestal: a wide, shallow console against the dash, laid out left to right: a mode dial
   // with two toggles, two thrust levers in slotted tracks, and the systems buttons over a nameplate
   // and scroll wheel. Carbon sides with chrome edges. Top of the canvas is the dash end.
-  const PED = { w: 0.72, d: 0.4, px: [1040, 580], top: 0.5, z: -0.78 };
+  const PED = { w: 0.72, d: 0.4, px: [1040, 580], top: 0.5, z: -0.68 }; // Back corners clear the curved fascia.
   box(PED.w + 0.02, PED.top, PED.d + 0.02, 0, PED.top / 2, PED.z, dash);
   for (const x of [-1, 1]) box(0.012, 0.012, PED.d + 0.02, x * (PED.w / 2 + 0.01), PED.top, PED.z, rail);
   box(PED.w + 0.02, 0.012, 0.012, 0, PED.top, PED.z + PED.d / 2 + 0.01, rail);
