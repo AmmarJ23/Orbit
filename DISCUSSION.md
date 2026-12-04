@@ -260,3 +260,85 @@ New Motion & quality settings, possibly grouped under Notes: probe return style 
 - Whether "interstellar" becomes a place you can visit.
 - Obsidian-style editor mode.
 - The three return styles may ship one at a time behind the setting.
+
+## Agents — 4 December 2026
+
+Scope locked after a design interview. Work happens on the `feat/agent-view` branch.
+
+### Purpose
+
+The agent view is an added feature. It makes Orbit more than a task tracker and adds agent integration. Tasks stay the main subject of the scene. Agents are a layer on the task planets.
+
+Orbit runs as an ambient view on a side screen most of the time. The main test for each visual is this: you can read it at a glance, in peripheral vision.
+
+### Phases
+
+1. **Visuals.** Build the scene and the control room with fake agents. Lock the look before any tracking code.
+2. **Tracking.** Show real Claude Code sessions. Claude Code hooks send session events to Orbit. Hooks run in sessions in the Claude desktop app and in the terminal.
+3. **Launch.** Start sessions from the control room.
+
+Decide edge cases after you review phase 1: hidden tasks, the completed system, reduced motion, and sound.
+
+### Scene
+
+#### Craft
+
+- Each Claude Code session is one craft.
+- A craft flies a close orbit around its task's planet. The orbit is inside the orbits of note probes. Each craft has its own lane.
+- The station is the home of all craft. Craft start, rest, and return there.
+- A setting sets the maximum number of craft on one planet. Past the maximum, one craft shows a count.
+- Sessions with no linked task show as one marker at the station, with a count. Select the marker to see them in the control room.
+
+#### States
+
+A session has four states: **working**, **waiting on you**, **done**, and **failed**. Each state shows as a planetary phenomenon, not as UI. Each state has a style setting.
+
+| State | Style options | Default |
+|---|---|---|
+| Working | Flux tube and footprint, plain beam, none | Flux tube and footprint |
+| Waiting on you | Aurora at the pole, halo, plume burst | Aurora at the pole |
+| Done | Fading ring trace, craft light only | Fading ring trace |
+| Failed | Storm spot and lightning, red craft light | Storm spot and lightning |
+
+Descriptions of the defaults:
+
+- **Flux tube and footprint.** A thin tube links the craft to the planet's pole. A faint spot glows where the tube meets the planet. This is based on the auroral footprint that Io makes on Jupiter.
+- **Aurora at the pole.** The footprint becomes a bright auroral ring at the pole, with a slow pulse. It is the strongest signal in the scene, because it needs your action.
+- **Fading ring trace.** The craft leaves a faint ring along its orbit. The ring fades over time. This is based on how the plumes of Enceladus supply Saturn's E ring.
+- **Storm spot and lightning.** A small dark storm shows on the planet, with rare lightning flashes. The craft drifts out of its orbit. The storm stays until you open the session or dismiss it.
+
+Each state uses a change in both light and motion. You can then identify a state without colour.
+
+### Control room
+
+- A new **Agents** tab in the top navigation opens the control room. The tab is next to **Overview**, **Tasks**, and **Notes**.
+- The camera travels to the station. The control room is at the station.
+- The control room lists sessions: state, task, repository, and elapsed time. In phase 3, it also has **Launch**.
+- The control room has two forms, set in settings:
+  - A glass panel at the station, the same style as the **Tasks** and **Notes** views. This is the default.
+  - A console on a wall of the station cabin from `feat/station-view`. Use this form when that branch resumes.
+
+### Settings
+
+A new **Agents** tab in settings holds:
+
+- The maximum number of craft on one planet.
+- The style of each state.
+- The control room form.
+- **Demo agents**: add a fake craft to a planet, set its state, and remove it. Use these controls to review each state in phase 1.
+
+### Constraints on other work
+
+- The rework of the systems must keep space for craft lanes near planets.
+- The rework must keep room at the station for craft to dock.
+
+### Rule for options
+
+If a visual or behaviour has more than one reasonable option, make it a setting with a default. Do not select one option only.
+
+### Sources for the phenomena
+
+- [Hubble images reveal Jupiter's auroras (NASA JPL)](https://www.jpl.nasa.gov/images/hubble-images-reveal-jupiters-auroras)
+- [Auroral footprints (NASA Science)](https://science.nasa.gov/resource/auroral-footprints)
+- [Io–Jupiter system: moon–planet interaction (arXiv)](https://arxiv.org/pdf/astro-ph/0209070)
+- [Highlighting plumes, Enceladus (NASA JPL)](https://jpl.nasa.gov/images/pia12733-highlighting-plumes)
