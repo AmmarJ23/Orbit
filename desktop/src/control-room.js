@@ -248,69 +248,113 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     sprite.scale.set(1.2, 0.7, 1);
     return sprite;
   };
-  function terminal({ w, h, tex: [tw, th] }, position, yaw, tilt, { map = null, housed = true } = {}) {
+  const screenCanvas = ([tw, th]) => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: tw, height: th });
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    return { canvas, ctx: canvas.getContext('2d'), texture };
+  };
+  // A free-standing terminal with its own thin bezel: the launch terminal.
+  function terminal({ w, h, tex }, position, yaw, tilt) {
     const unit = new THREE.Group();
     unit.position.copy(position);
     unit.rotation.y = yaw;
-    const part = (pw, ph, pd, x, y, z, material) => { const mesh = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), material); mesh.position.set(x, y, z); unit.add(mesh); };
-    if (housed) {
-      part(w + 0.08, h + 0.09, 0.05, 0, 0, -0.035, frame);
-      part(w + 0.01, 0.03, 0.12, 0, h / 2 + 0.03, -0.03, bezel);
-      part(w + 0.01, 0.03, 0.12, 0, -h / 2 - 0.03, -0.03, bezel);
-      part(w + 0.01, 0.008, 0.008, 0, -h / 2 - 0.047, 0.03, led);
-      for (const side of [-1, 1]) part(0.018, h + 0.06, 0.03, side * w / 2, 0, -0.004, bezel);
-    } else {
-      part(w + 0.024, h + 0.024, 0.03, 0, 0, -0.016, bezel);
-    }
-    let canvas = null, ctx = null, texture = map;
-    if (!texture) {
-      canvas = Object.assign(document.createElement('canvas'), { width: tw, height: th });
-      ctx = canvas.getContext('2d');
-      texture = new THREE.CanvasTexture(canvas);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = 4;
-    }
-    // Canvas screens skip tone mapping so the text stays bright; the planet feed keeps it.
-    const glassMesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texture, toneMapped: Boolean(map) }));
+    const frameMesh = new THREE.Mesh(new THREE.BoxGeometry(w + 0.024, h + 0.024, 0.03), frame);
+    frameMesh.position.z = -0.016;
+    const { canvas, ctx, texture } = screenCanvas(tex);
+    const glassMesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
     glassMesh.position.z = 0.001;
     const spill = glowSpill(0x79bfff);
     spill.position.set(0, -h / 2 - 0.05, 0.12);
-    unit.add(glassMesh, spill);
+    unit.add(frameMesh, glassMesh, spill);
     unit.rotateX(tilt);
     body.add(unit);
-    return { unit, glass: glassMesh, canvas, ctx, texture, spill };
+    return { glass: glassMesh, canvas, ctx, texture, spill };
   }
-  // A console facet between two angles: its centre and width put its edges on the console circle,
-  // so neighbours meet.
+
+  // The console: one continuous band of glass round the dash. Every screen edge lies on two shared
+  // circles, a lower one and a higher one set further back (the tilt), so neighbours share their
+  // edges exactly. One hood above and one sill below run the full span, with flush seams between.
   const half = Math.asin(PLANET.w / 2 / CONSOLE.r);
-  function facet(from, to) {
-    const centre = at(from, CONSOLE.r, CONSOLE.y).add(at(to, CONSOLE.r, CONSOLE.y)).multiplyScalar(0.5);
-    return { centre, yaw: -(from + to) / 2, w: 2 * CONSOLE.r * Math.sin(Math.abs(to - from) / 2) };
+  const lean = Math.tan(-CONSOLE.tilt) * CONSOLE.h;
+  const low = (az, inset = 0) => at(az, CONSOLE.r - lean / 2 - inset, CONSOLE.y - CONSOLE.h / 2);
+  const high = (az, inset = 0) => at(az, CONSOLE.r + lean / 2 - inset, CONSOLE.y + CONSOLE.h / 2);
+  // Edge angles, left to right: three status facets, the planet screen, three status facets.
+  const outward = n => half + n * CONSOLE.facet;
+  const edges = [-outward(3), -outward(2), -outward(1), -half, half, outward(1), outward(2), outward(3)];
+  // The span between two edge angles as a finely divided quad, so the texture maps without a kink.
+  function span(a, b, inset = 0) {
+    const geometry = new THREE.PlaneGeometry(1, 1, 16, 8);
+    const position = geometry.attributes.position;
+    const bottom = new THREE.Vector3(), top = new THREE.Vector3();
+    for (let i = 0; i < position.count; i++) {
+      const u = position.getX(i) + 0.5, v = position.getY(i) + 0.5;
+      bottom.lerpVectors(low(a, inset), low(b, inset), u);
+      top.lerpVectors(high(a, inset), high(b, inset), u);
+      position.setXYZ(i, ...bottom.lerp(top, v).toArray());
+    }
+    geometry.computeBoundingSphere();
+    return geometry;
   }
+  function consoleScreen(a, b, { map = null, tex } = {}) {
+    const drawn = map ? { canvas: null, ctx: null, texture: map } : screenCanvas(tex);
+    // Canvas screens skip tone mapping so the text stays bright; the planet feed keeps it.
+    const glassMesh = new THREE.Mesh(span(a, b), new THREE.MeshBasicMaterial({ map: drawn.texture, toneMapped: Boolean(map), side: THREE.DoubleSide }));
+    body.add(glassMesh);
+    const spill = glowSpill(0x79bfff);
+    spill.position.copy(low((a + b) / 2, 0.12)).setY(CONSOLE.y - CONSOLE.h / 2 - 0.04);
+    body.add(spill);
+    return { glass: glassMesh, ...drawn, spill };
+  }
+  // Housing: a hood that shades the glass, a lip with a lit front edge, end cheeks and seams.
+  const housing = frame.clone();
+  housing.side = THREE.DoubleSide;
+  const shellParts = [];
+  const housingQuad = (a, b, c, d) => shellParts.push(...a.toArray(), ...b.toArray(), ...c.toArray(), ...a.toArray(), ...c.toArray(), ...d.toArray());
+  const hood = az => at(az, CONSOLE.r + lean / 2 - 0.13, CONSOLE.y + CONSOLE.h / 2 + 0.03);
+  const lip = az => at(az, CONSOLE.r - lean / 2 - 0.1, CONSOLE.y - CONSOLE.h / 2 - 0.015);
+  const backHigh = az => high(az, -0.05), backLow = az => low(az, -0.05);
+  for (let i = 0; i < edges.length - 1; i++) {
+    const a = edges[i], b = edges[i + 1];
+    housingQuad(high(a), high(b), hood(b), hood(a));
+    housingQuad(low(a), low(b), lip(b), lip(a));
+    housingQuad(backLow(a), backLow(b), backHigh(b), backHigh(a));
+    housingQuad(high(a), high(b), backHigh(b), backHigh(a));
+    housingQuad(low(a), low(b), backLow(b), backLow(a));
+    beam(hood(a), hood(b), 0.022);
+    beam(lip(a), lip(b), 0.022);
+    const ledA = lip(a).add(new THREE.Vector3(0, -0.016, 0)), ledB = lip(b).add(new THREE.Vector3(0, -0.016, 0));
+    beam(ledA, ledB, 0.008, led);
+  }
+  for (const az of [edges[0], edges.at(-1)]) housingQuad(lip(az), low(az), high(az), hood(az));
+  const shellGeometry = new THREE.BufferGeometry();
+  shellGeometry.setAttribute('position', new THREE.Float32BufferAttribute(shellParts, 3));
+  shellGeometry.computeVertexNormals();
+  body.add(new THREE.Mesh(shellGeometry, housing));
+  for (const az of edges.slice(1, -1)) beam(low(az, 0.004), high(az, 0.004), 0.01, frame);
+
+  // A status place is -1 to -3 (left of centre) or 1 to 3 (right); its facet's two edge angles.
+  const range = place => place < 0 ? [-outward(-place), -outward(-place - 1)] : [outward(place - 1), outward(place)];
   const screens = STATUS.order.map((place, slot) => {
-    const side = Math.sign(place), n = Math.abs(place);
-    const a = side * (half + (n - 1) * CONSOLE.facet), b = side * (half + n * CONSOLE.facet);
-    const { centre, yaw, w } = facet(a, b);
-    const screen = terminal({ ...STATUS, w }, centre, yaw, CONSOLE.tilt);
+    const [a, b] = range(place);
+    const screen = consoleScreen(a, b, { tex: STATUS.tex });
     screen.glass.userData.action = { type: 'session', slot };
     return Object.assign(screen, { session: null, overflow: 0, key: '', log: [], nextLine: 2 + slot * 0.7 });
   });
 
   // Planet screen: a render target fed by a camera that tracks the chosen planet, with a HUD over it.
   const feed = new THREE.WebGLRenderTarget(640, 358, { samples: 2 });
-  const planetScreen = terminal(PLANET, facet(-half, half).centre, 0, CONSOLE.tilt, { map: feed.texture });
+  const planetScreen = consoleScreen(-half, half, { map: feed.texture });
   planetScreen.glass.userData.action = { type: 'planet' };
-  const hudCanvas = Object.assign(document.createElement('canvas'), { width: PLANET.tex[0], height: PLANET.tex[1] });
-  const hud = { canvas: hudCanvas, ctx: hudCanvas.getContext('2d'), texture: new THREE.CanvasTexture(hudCanvas) };
-  hud.texture.colorSpace = THREE.SRGBColorSpace;
-  const hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(PLANET.w, PLANET.h), new THREE.MeshBasicMaterial({ map: hud.texture, transparent: true, toneMapped: false, depthWrite: false }));
-  hudMesh.position.z = 0.002;
-  planetScreen.unit.add(hudMesh);
+  const hud = screenCanvas(PLANET.tex);
+  const hudMesh = new THREE.Mesh(span(-half, half, 0.003), new THREE.MeshBasicMaterial({ map: hud.texture, transparent: true, toneMapped: false, depthWrite: false, side: THREE.DoubleSide }));
+  body.add(hudMesh);
   const tracker = new THREE.PerspectiveCamera(32, PLANET.w / PLANET.h, 0.01, 200);
   const trackerAim = new THREE.Vector3();
 
   // Launch terminal: reclined on the dash below the planet screen.
-  const launch = terminal(LAUNCH, at(0, 1.02, 0.9), 0, deg(-50), { housed: false });
+  const launch = terminal(LAUNCH, at(0, 1.02, 0.9), 0, deg(-50));
   launch.glass.userData.action = { type: 'launch' };
   const launchState = { prompt: 0, repo: 0, last: null, flash: 0 };
 
