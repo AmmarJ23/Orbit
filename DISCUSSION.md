@@ -336,13 +336,18 @@ Decided in a design interview on 2026-12-05. Phase 2 shows real Claude Code sess
 
 - **Scope.** Orbit tracks all Claude Code sessions on this Mac, in the terminal and in the desktop app. It does not track other machines.
 - **Hooks.** **Connect Claude Code** adds global hooks to `~/.claude/settings.json`. **Disconnect** removes them. Both buttons show the change to the file before they write it.
-- **Hook command.** Orbit installs `~/Library/Application Support/my.ammar.orbit/claude-hook.sh`. The script needs no `jq` or `node`. It appends each payload as one line to `agent-events.jsonl` in the same folder. Each entry is an `async` command hook, so Claude never waits on Orbit.
+- **Hook command.** Orbit installs `~/Library/Application Support/my.ammar.orbit/claude-hook.sh`. The script needs no `jq` or `node`. It moves each payload into the `agent-events/` folder as one file. Each entry is an `async` command hook, so Claude never waits on Orbit.
+- **Changed during implementation (2026-12-05).** The plan said one appended `agent-events.jsonl` file with offset reads and trimming. One file per event replaces it, for these reasons:
+  - Parallel hooks cannot mix their lines.
+  - A large payload is written whole.
+  - Orbit deletes each file after it stores the event, so there is no trim race.
 - **Events.** `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `SubagentStart`, and `SubagentStop`.
 - **Settings file safety.** Connect keeps all other keys and hooks. Before the first write, Orbit copies the file to `settings.json.orbit-backup`. Orbit identifies its own entries by the script path. If the file is not valid JSON, Orbit does not change it and shows the error.
-- **Transport.** Orbit reads the spool file from its last offset. It trims the file after it stores the events. The spool keeps events while Orbit is closed. Orbit reads them on its next start.
+- **Transport.** Orbit reads the inbox folder every 500 ms, in file time order. It deletes each file after it stores the event. The inbox keeps events while Orbit is closed. Orbit reads them on its next start.
 - **States.**
   - Working: a prompt or a tool event.
   - Waiting: `PermissionRequest`, or an elicitation notification.
+  - While a permission prompt is open, other tool events do not end the waiting state. Hook events can arrive out of order, and sibling calls in a batch keep reporting. These events end it: the result of that tool call, a new prompt, a stop, or a new tool call that starts more than 2 s after the prompt.
   - Done: `Stop`. A new prompt sets the session to working again.
   - Failed: `StopFailure` only.
   - A `PostToolUseFailure` is a red transcript line, not a failure of the session.
@@ -377,7 +382,8 @@ Decided in a design interview on 2026-12-05. Phase 2 shows real Claude Code sess
 - **Subagents.** A subagent folds into its parent session. It shows as a line, for example `⏺ Agent(explore) running · 2 subagents`. It has no craft of its own.
 - **Keys.**
   - **ACK** removes a done or failed session.
-  - **LOG** switches that screen to the full transcript and back.
+  - **LOG** switches that screen to the full stored transcript, newest page first. Each press shows the page before. After the oldest page, it goes back to the normal view.
+  - **ASN** assigns the session to the tracked planet. A second press unassigns it.
 - **More than six sessions.**
   - Order: waiting, failed, working, done. Within a state, the session with the most recent event comes first.
   - Station sessions are included.
@@ -408,7 +414,7 @@ Decided in a design interview on 2026-12-05. Phase 2 shows real Claude Code sess
    - Find task IDs against the tasks that `service.rs` knows.
    - Apply the stored assignments. Apply the ignored folders.
 4. **Expiry.** A timer applies the 10-minute silence rule, the done lifetime, and the 2-hour removal. It applies the setting values.
-5. **Commands for the window.** `agents_status`, `agents_connect_preview`, `agents_connect`, `agents_disconnect`, `agents_ack`, `agents_assign`, and `agents_transcript`.
+5. **Commands for the window.** `agents_status`, `agents_preview`, `agents_connect`, `agents_disconnect`, `agents_ack`, `agents_assign`, and `agents_transcript`.
 6. **Preferences.** Add these to `model.rs`, each with its default:
    - transcript detail
    - done lifetime

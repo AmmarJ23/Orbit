@@ -128,7 +128,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
         show.onclick = () => { setView('overview'); focusTask(session.taskId); };
         actions.append(show);
       }
-      if (session.state === 'done' || session.state === 'failed') {
+      if (session.state !== 'working') {
         const dismiss = document.createElement('button');
         dismiss.type = 'button';
         dismiss.className = 'quiet';

@@ -224,9 +224,16 @@ fn base_name(path: &str) -> String {
         .unwrap_or_else(|| path.to_string())
 }
 
+// MCP tools read as "server:tool", as in Claude Code's own list.
+fn tool_name(name: &str) -> String {
+    match name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
+        Some((server, tool)) => format!("{server}:{tool}"),
+        None => name.to_string(),
+    }
+}
 // "Read(src/session.ts)" from a tool name and its input, in the CLI's style.
 fn tool_call(event: &Value, cwd: &str) -> String {
-    let name = text_of(event, "tool_name").unwrap_or("Tool");
+    let name = tool_name(text_of(event, "tool_name").unwrap_or("Tool"));
     let input = event.get("tool_input").cloned().unwrap_or(Value::Null);
     let argument = [
         "command",
@@ -853,8 +860,14 @@ impl Inner {
                 }
             }
             "PostToolUseFailure" => {
-                let error = text_of(event, "error").map(|e| short(e, 110)).unwrap_or_else(|| "failed".into());
-                let tool = text_of(event, "tool_name").unwrap_or("Tool");
+                // "Exit code 1\ncat: missing.txt: No such file" reads as "Exit code 1 · cat: …".
+                let error = text_of(event, "error")
+                    .map(|e| {
+                        let lines: Vec<&str> = e.lines().map(str::trim).filter(|l| !l.is_empty()).take(2).collect();
+                        short(&lines.join(" · "), 110)
+                    })
+                    .unwrap_or_else(|| "failed".into());
+                let tool = tool_name(text_of(event, "tool_name").unwrap_or("Tool"));
                 if event.get("is_interrupt").and_then(Value::as_bool) == Some(true) {
                     lines.push(("error", format!("{tool}: interrupted")));
                 } else {
@@ -908,7 +921,11 @@ impl Inner {
                 lines.push(("sub", format!("Agent({kind}) running · {} subagent{}", session.subagents, if session.subagents == 1 { "" } else { "s" })));
             }
             "SubagentStop" => {
-                session.subagents = session.subagents.saturating_sub(1);
+                // Claude Code's own helper agents stop without a start; they get no line.
+                if session.subagents == 0 {
+                    return false;
+                }
+                session.subagents -= 1;
                 let kind = text_of(event, "agent_type").unwrap_or("agent");
                 lines.push(("sub", format!("Agent({kind}) finished")));
             }

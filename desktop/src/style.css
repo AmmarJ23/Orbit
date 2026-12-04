@@ -440,7 +440,7 @@ body.panel-open:not(.agents-open) .agent-counts{visibility:hidden}
 .demo-agent-add{display:grid;grid-template-columns:1fr auto auto;gap:6px;margin-top:10px}.demo-agent-add select{min-width:0}
 .demo-agents{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:5px;max-height:180px;overflow:auto}
 .demo-agents li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:6px}.demo-agents span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
-#agent-cap{width:100%;display:block;padding:8px 10px;margin-top:6px;border:1px solid var(--border);border-radius:8px;background:#151e32d9;color:var(--text);font:inherit;font-size:12px}
+#agent-cap,#agent-done-minutes,#agent-gone-minutes,#agent-silence-minutes{width:100%;display:block;padding:8px 10px;margin-top:6px;border:1px solid var(--border);border-radius:8px;background:#151e32d9;color:var(--text);font:inherit;font-size:12px}
 /* Control room: the dip to dark through the hull, and the hint while you stand inside. */
 .room-veil{position:fixed;inset:0;background:#05080f;opacity:0;pointer-events:none;transition:opacity .3s;z-index:7}
 .room-veil.dark{opacity:1}
@@ -454,3 +454,4 @@ body.in-room :is(.planet-labels,.ring-labels,.arrival-tags,.agent-counts,#agent-
 .agent-row .agent-actions{display:flex;gap:6px;align-items:center}
 .agent-row .agent-actions select{max-width:160px}
 .agent-row .demo-mark{color:var(--muted);font-size:11px;border:1px solid var(--border);border-radius:5px;padding:0 4px;margin-left:6px;font-weight:400}
+.prefs-panel .settings-sub+.note,.prefs-panel #claude-code-status+.note,.prefs-panel #agent-detail-note,.prefs-panel #agent-ignored-note{margin-top:6px}

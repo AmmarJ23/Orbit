@@ -1049,7 +1049,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     ctx.font = `21px ${FONT}`;
     const here = target ? sessions.filter(session => session.taskId === target.id) : [];
     let x = 26;
-    if (!here.length) { ctx.fillStyle = INK.faint; ctx.fillText(target ? 'No agents here · launch one below' : '', x, H - 24); }
+    if (!here.length) { ctx.fillStyle = INK.faint; ctx.fillText(target ? (live ? 'No agents here' : 'No agents here · launch one below') : '', x, H - 24); }
     for (const state of Object.keys(STATE)) {
       const n = here.filter(session => session.state === state).length;
       if (!n) continue;
@@ -1112,7 +1112,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     ctx.font = `18px ${FONT}`;
     ctx.fillStyle = INK.faint;
     const last = launchState.last;
-    ctx.fillText(clip(ctx, last ? `✓ Launched “${last.title}” · ${Math.round((performance.now() - last.at) / 1000)}s ago` : 'Starts a demo session on the tracked planet.', W - 60), 30, 366);
+    ctx.fillText(clip(ctx, last ? `✓ Launched “${last.title}” · ${Math.round((performance.now() - last.at) / 1000)}s ago` : (live ? 'Starting real sessions from here comes in phase 3.' : 'Starts a demo session on the tracked planet.'), W - 60), 30, 366);
     scanlines(ctx, W, H);
     launch.texture.needsUpdate = true;
   }
@@ -1285,7 +1285,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       if (action.key === 'focus') return targetId ? { type: 'focus', taskId: targetId } : null;
       const session = screens[action.slot]?.session;
       if (action.key === 'log') return session ? { type: 'log', slot: action.slot } : null;
-      if (action.key === 'ack') return session && ['done', 'failed'].includes(session.state) ? { type: 'ack', id: session.id } : null;
+      if (action.key === 'ack') return session && session.state !== 'working' ? { type: 'ack', id: session.id } : null;
       if (action.key === 'assign') return session && targetId ? { type: 'assign', id: session.id, taskId: session.taskId === targetId ? null : targetId } : null;
       // Phase 3 starts real sessions; until then the live app's launch panel is unlit.
       if (live) return null;
