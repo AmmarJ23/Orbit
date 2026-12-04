@@ -5,7 +5,7 @@
 <canvas id="space" aria-label="Interactive low-poly planetary system. Drag to rotate, scroll to zoom, click a planet or the station."></canvas>
 <header>
   <div class="brand"><img src="/src/assets/orbit-lockup-horizontal-dark.svg" alt="Orbit" width="120" height="47"></div>
-  <nav class="nav-tabs" aria-label="Views"><button type="button" data-view="overview" aria-current="page">Overview</button><button type="button" data-view="tasks" aria-controls="tasks-view">Tasks</button><button type="button" data-view="notes" aria-controls="notes-view">Notes</button></nav>
+  <nav class="nav-tabs" aria-label="Views"><button type="button" data-view="overview" aria-current="page">Overview</button><button type="button" data-view="tasks" aria-controls="tasks-view">Tasks</button><button type="button" data-view="notes" aria-controls="notes-view">Notes</button><button type="button" data-view="agents" aria-controls="agents-view">Agents</button></nav>
   <!-- demo:start -->
   <button type="button" id="new-task" class="primary">+ New task</button>
   <!-- demo:end -->
@@ -114,6 +114,8 @@
   <button id="probe-close" class="close" aria-label="Close">×</button>
 </aside>
 <p id="probe-tag" class="probe-tag" aria-hidden="true"></p>
+<p id="agent-tag" class="probe-tag agent-tag" aria-hidden="true"></p>
+<div id="agent-counts" class="agent-counts" aria-hidden="true"></div>
 
 <section id="settings" class="glass settings-card" role="dialog" aria-modal="false" aria-labelledby="settings-title" hidden>
   <div class="settings-head"><h2 id="settings-title">Station settings</h2><span id="fps" hidden>— fps</span><button type="button" id="close-settings" class="close" aria-label="Close settings">×</button></div>
@@ -127,7 +129,8 @@
   <!-- live:end -->
   <button id="motion-tab" type="button" role="tab" aria-selected="false" aria-controls="motion-panel" tabindex="-1">Motion</button>
   <button id="scenery-tab" type="button" role="tab" aria-selected="false" aria-controls="scenery-panel" tabindex="-1">Scenery</button>
-  <button id="notes-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="notes-settings-panel" tabindex="-1">Notes</button></div>
+  <button id="notes-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="notes-settings-panel" tabindex="-1">Notes</button>
+  <button id="agents-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="agents-settings-panel" tabindex="-1">Agents</button></div>
   <!-- demo:start -->
   <section id="planets-panel" role="tabpanel" aria-labelledby="planets-tab">
     <p class="note">Demo data resets when Orbit restarts. Use New task to add planets.</p>
@@ -178,6 +181,17 @@
     <label class="check"><input id="probe-blink" type="checkbox" checked> Probe blink</label>
     <label for="planet-notes-style">Notes on planets<select id="planet-notes-style" aria-describedby="planet-notes-note"><option value="chips">Note chips</option><option value="dots">Probe dots</option><option value="list">Note list</option><option value="tabs">Task and Notes tabs</option></select></label>
     <p class="note" id="planet-notes-note"></p>
+  </section>
+  <section id="agents-settings-panel" class="prefs-panel" role="tabpanel" aria-labelledby="agents-settings-tab" hidden>
+    <div class="pair"><label for="agent-cap">Craft per planet<input id="agent-cap" type="number" min="1" max="8" step="1" value="3"></label><label for="agent-room">Control room<select id="agent-room" aria-describedby="agent-room-note"><option value="panel">Glass panel</option><option value="cabin" disabled>Station cabin</option></select></label></div>
+    <p class="note" id="agent-room-note">Past the limit, a planet shows a count. Station cabin needs the station view branch.</p>
+    <div class="pair"><label for="agent-style-working">Working<select id="agent-style-working"></select></label><label for="agent-style-waiting">Waiting on you<select id="agent-style-waiting"></select></label></div>
+    <div class="pair"><label for="agent-style-done">Done<select id="agent-style-done"></select></label><label for="agent-style-failed">Failed<select id="agent-style-failed"></select></label></div>
+    <h3 class="settings-sub">Demo agents</h3>
+    <p class="note">Fake sessions for checking the visuals. They stay on this computer until you remove them.</p>
+    <div class="demo-agent-add"><select id="demo-agent-task" aria-label="Task"></select><select id="demo-agent-state" aria-label="State"></select><button type="button" id="demo-agent-add" class="primary">Add</button></div>
+    <ul id="demo-agents" class="demo-agents" aria-label="Demo sessions"></ul>
+    <button type="button" id="demo-agents-clear" class="quiet" hidden>Remove all</button>
   </section>
 </section>
 
@@ -281,6 +295,12 @@
     <div id="note-picker-list" class="picker-list"></div>
     <p id="note-picker-empty" class="task-empty" hidden></p>
   </div>
+</section>
+
+<section id="agents-view" class="glass agents-view" aria-labelledby="agents-title" hidden>
+  <div class="tasks-head"><div><h2 id="agents-title">Control room</h2><p id="agents-summary" class="note" role="status"></p></div></div>
+  <ul id="agents-list" class="agents-list" aria-label="Agent sessions"></ul>
+  <p id="agents-empty" class="task-empty">No agent sessions yet. Add demo sessions in Settings → Agents.</p>
 </section>
 
 <div id="task-menu" class="glass task-menu" role="menu" hidden><button type="button" role="menuitem" data-action="orbit">Enter orbit</button><button type="button" role="menuitem" data-action="complete">Complete</button><button type="button" role="menuitem" data-action="reopen">Reopen · Not started</button><button type="button" role="menuitem" data-action="resume">Reopen · In progress</button><button type="button" role="menuitem" data-action="open">Open task ↗</button><button type="button" role="menuitem" data-action="hide">Hide from scene</button></div>

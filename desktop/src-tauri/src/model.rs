@@ -199,8 +199,50 @@ pub enum PlanetCard {
     #[default]
     Compact,
 }
+// Agent sessions in the scene (desktop/src/agents.js): how each state shows on its planet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentWorking {
+    #[default]
+    Flux,
+    Beam,
+    None,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentWaiting {
+    #[default]
+    Aurora,
+    Halo,
+    Plume,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentDone {
+    #[default]
+    Trace,
+    Light,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentFailed {
+    #[default]
+    Storm,
+    Light,
+}
+// Where the Agents control room opens: a glass panel at the station, or a cabin console.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentRoom {
+    #[default]
+    Panel,
+    Cabin,
+}
 const fn on() -> bool {
     true
+}
+const fn three() -> u32 {
+    3
 }
 
 // Camera move between the active and completed systems (desktop/src/travel.js).
@@ -245,6 +287,13 @@ pub struct Preferences {
     // The status key beside the scene controls.
     pub legend: bool,
     pub planet_card: PlanetCard,
+    // Most agent craft one planet shows; the rest are a count.
+    pub agent_cap: u32,
+    pub agent_working: AgentWorking,
+    pub agent_waiting: AgentWaiting,
+    pub agent_done: AgentDone,
+    pub agent_failed: AgentFailed,
+    pub agent_room: AgentRoom,
 }
 // What a stored document may hold, including fields from older versions.
 #[derive(Deserialize)]
@@ -290,6 +339,18 @@ struct StoredPreferences {
     legend: bool,
     #[serde(default)]
     planet_card: PlanetCard,
+    #[serde(default = "three")]
+    agent_cap: u32,
+    #[serde(default)]
+    agent_working: AgentWorking,
+    #[serde(default)]
+    agent_waiting: AgentWaiting,
+    #[serde(default)]
+    agent_done: AgentDone,
+    #[serde(default)]
+    agent_failed: AgentFailed,
+    #[serde(default)]
+    agent_room: AgentRoom,
 }
 impl From<StoredPreferences> for Preferences {
     fn from(stored: StoredPreferences) -> Self {
@@ -318,6 +379,12 @@ impl From<StoredPreferences> for Preferences {
             collapsed_cards: stored.collapsed_cards,
             legend: stored.legend,
             planet_card: stored.planet_card,
+            agent_cap: stored.agent_cap,
+            agent_working: stored.agent_working,
+            agent_waiting: stored.agent_waiting,
+            agent_done: stored.agent_done,
+            agent_failed: stored.agent_failed,
+            agent_room: stored.agent_room,
         }
     }
 }
@@ -347,6 +414,12 @@ impl Default for Preferences {
             collapsed_cards: CollapsedCards::Icon,
             legend: true,
             planet_card: PlanetCard::Compact,
+            agent_cap: 3,
+            agent_working: AgentWorking::Flux,
+            agent_waiting: AgentWaiting::Aurora,
+            agent_done: AgentDone::Trace,
+            agent_failed: AgentFailed::Storm,
+            agent_room: AgentRoom::Panel,
         }
     }
 }
@@ -356,6 +429,7 @@ impl Preferences {
             || !(0.0..=3.0).contains(&self.speed)
             || ![0, 30, 60].contains(&self.frame_limit)
             || ![1., 1.5, 2.].contains(&self.resolution)
+            || !(1..=8).contains(&self.agent_cap)
         {
             return Err("Invalid motion or quality setting.".into());
         }

@@ -13,6 +13,8 @@ import { createNotesView } from './notes-view.js';
 import { createProbes } from './probes.js';
 import { createProbeCallout } from './probe-callout.js';
 import { createPlanetNotes } from './planet-notes.js';
+import { createAgents } from './agents.js';
+import { createAgentsView, stateNames as agentStateNames } from './agents-view.js';
 
 const DEMO = import.meta.env.VITE_ORBIT_DEMO === 'true';
 document.body.dataset.mode = DEMO ? 'demo' : 'live';
@@ -422,15 +424,20 @@ glow(7.1, 0x79bfff, 0.05, 0.16, completionSystem.world); glow(7.1, 0x79bfff, 0.2
 const homeOf = planet => planet.userData.status === 'completed' ? 'completed' : 'active';
 // Notes as probes: moons of their tasks' planets, or resting at the station and on the belt.
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const probes = createProbes({ scene, station, stationBody, stationMaterial, panelMaterial, radialSprite, centres: systemCentres, reducedMotion,
-  anchorOf(id, out, info) {
-    const planet = taskPlanets.get(id);
-    if (!planet) return null;
-    info.radius = planet.userData.radius * planet.scale.x;
-    if (planet.userData.completion || planet.userData.status === 'completed') return completionSystem.anchorOf(planet, out);
-    out.copy(planet.position);
-    return 'active';
-  } });
+// Where a task's planet is now and how big it is, for the moons that orbit it.
+function taskAnchor(id, out, info) {
+  const planet = taskPlanets.get(id);
+  if (!planet) return null;
+  info.radius = planet.userData.radius * planet.scale.x;
+  if (planet.userData.completion || planet.userData.status === 'completed') return completionSystem.anchorOf(planet, out);
+  out.copy(planet.position);
+  return 'active';
+}
+const probes = createProbes({ scene, station, stationBody, stationMaterial, panelMaterial, radialSprite, centres: systemCentres, reducedMotion, anchorOf: taskAnchor });
+// Agent sessions: craft in close orbit, with their state shown as planetary phenomena.
+const agents = createAgents({ scene, camera, station, stationMaterial, panelMaterial, radialSprite, reducedMotion, anchorOf: taskAnchor });
+let hoveredAgent = null;
+let beaconHover = false;
 let hoveredProbe = null;
 let hoveredNote = null; // A note hovered in the planet callout.
 let latestNotes = [];
@@ -657,17 +664,28 @@ canvas.addEventListener('pointermove', e => {
   pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
   raycaster.setFromCamera(pointer,camera);
   // Probes are small and sit in front of their planets, so they are tried first.
-  hoveredProbe = probes.pick(raycaster, view);
-  hovered = hoveredProbe ? null : pick();
-  stationHover = !hoveredProbe && !hovered && pickStation();
-  canvas.style.cursor = hoveredProbe || hovered || stationHover ? 'pointer' : '';
+  // Agent craft are smaller still and fly inside the probes' orbits, so they come first.
+  hoveredAgent = view === 'active' ? agents.pick(raycaster) : null;
+  beaconHover = !hoveredAgent && view === 'active' && agents.pickBeacon(raycaster);
+  hoveredProbe = hoveredAgent || beaconHover ? null : probes.pick(raycaster, view);
+  hovered = hoveredProbe || hoveredAgent || beaconHover ? null : pick();
+  stationHover = !hoveredProbe && !hovered && !hoveredAgent && !beaconHover && pickStation();
+  canvas.style.cursor = hoveredAgent || beaconHover || hoveredProbe || hovered || stationHover ? 'pointer' : '';
 });
-canvas.addEventListener('pointerleave', () => { hovered = null; hoveredProbe = null; stationHover = false; });
+canvas.addEventListener('pointerleave', () => { hovered = null; hoveredProbe = null; hoveredAgent = null; beaconHover = false; stationHover = false; });
 canvas.addEventListener('pointerdown', e => { down = {x:e.clientX, y:e.clientY}; });
 canvas.addEventListener('pointerup', e => {
   if (!down || travel.active || Math.hypot(e.clientX-down.x,e.clientY-down.y)>5) return;
   pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
   raycaster.setFromCamera(pointer,camera);
+  const agent = view === 'active' ? agents.pick(raycaster) : null;
+  if (agent || (view === 'active' && agents.pickBeacon(raycaster))) {
+    closeSettings(); select(null); probeCallout.hide();
+    setView('agents');
+    if (agent) agentsView.highlight(agent.id);
+    down = null;
+    return;
+  }
   const probe = probes.pick(raycaster, view);
   const planet = probe ? null : pick();
   if (probe) { closeSettings(); select(null); probeCallout.show(probe); }
@@ -824,6 +842,7 @@ function updateOverlays(now) {
   positionSettings();
   if (selected) positionCallout($('selection'), displayPosition(selected));
   updateProbeOverlays();
+  updateAgentOverlays();
 }
 const calloutPoint = new THREE.Vector3();
 const probePoint = new THREE.Vector3();
@@ -845,6 +864,80 @@ function updateProbeOverlays() {
   }
   probes.lightOf(hoveredProbe, probePoint).project(camera);
   tag.style.transform = `translate(${(probePoint.x * 0.5 + 0.5) * innerWidth + 12}px, ${(-probePoint.y * 0.5 + 0.5) * innerHeight - 30}px)`;
+}
+// Agent overlays: the hover tag that names a session, and the counts (a planet past its craft
+// limit, and the station beacon for sessions with no task).
+const agentPoint = new THREE.Vector3();
+const agentTags = [];
+const agentCountEls = new Map();
+function updateAgentOverlays() {
+  const tag = $('agent-tag');
+  const show = hoveredAgent && !travel.active && agents.positionOf(hoveredAgent.id, agentPoint);
+  tag.classList.toggle('visible', !!show);
+  if (show) {
+    const text = `${hoveredAgent.title} · ${agentStateNames[hoveredAgent.state]}`;
+    if (tag.textContent !== text) tag.textContent = text;
+    tag.style.setProperty('--note', { working: '#79bfff', waiting: '#ffc46b', done: '#b8f0d0', failed: '#ff91a4' }[hoveredAgent.state]);
+    agentPoint.project(camera);
+    tag.style.transform = `translate(${(agentPoint.x * 0.5 + 0.5) * innerWidth + 12}px, ${(-agentPoint.y * 0.5 + 0.5) * innerHeight - 30}px)`;
+  }
+  const layer = $('agent-counts');
+  const seen = new Set();
+  for (const item of view === 'active' && !travel.active ? agents.tags(agentTags) : []) {
+    seen.add(item.key);
+    let el = agentCountEls.get(item.key);
+    if (!el) { el = Object.assign(document.createElement('span'), { className: 'agent-count' }); layer.append(el); agentCountEls.set(item.key, el); }
+    if (el.textContent !== item.text) el.textContent = item.text;
+    item.position.project(camera);
+    el.hidden = item.position.z > 1;
+    el.style.transform = `translate(${(item.position.x * 0.5 + 0.5) * innerWidth - 10}px, ${(-item.position.y * 0.5 + 0.5) * innerHeight - 8}px)`;
+  }
+  for (const [key, el] of agentCountEls) if (!seen.has(key)) { el.remove(); agentCountEls.delete(key); }
+}
+// The Agents tab flies the camera to the station, where the control room is; leaving flies it back.
+let roomFlight = null;
+let roomReturn = null;
+const roomEase = t => t * t * t * (t * (6 * t - 15) + 10);
+function flyCamera(toTarget, toPosition, then) {
+  const quick = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  roomFlight = { fromTarget: controls.target.clone(), fromPosition: camera.position.clone(), toTarget, toPosition, elapsed: 0, duration: quick ? 0.01 : 2.2, then };
+  controls.enabled = false;
+}
+function updateRoomFlight(delta) {
+  if (!roomFlight) return false;
+  roomFlight.elapsed += delta;
+  const t = roomEase(Math.min(roomFlight.elapsed / roomFlight.duration, 1));
+  controls.target.lerpVectors(roomFlight.fromTarget, roomFlight.toTarget, t);
+  camera.position.lerpVectors(roomFlight.fromPosition, roomFlight.toPosition, t);
+  camera.lookAt(controls.target);
+  if (t >= 1) {
+    const then = roomFlight.then;
+    roomFlight = null;
+    controls.enabled = true;
+    then?.();
+  }
+  return true;
+}
+function enterControlRoom() {
+  const go = () => {
+    roomReturn ??= { target: controls.target.clone(), position: camera.position.clone() };
+    const at = station.getWorldPosition(new THREE.Vector3());
+    const outward = new THREE.Vector3(at.x, 0, at.z).normalize();
+    // Behind and above the station, looking in across it at the system; the panel sits on the right.
+    const position = at.clone().addScaledVector(outward, 9.5).add(new THREE.Vector3(0, 3.6, 0));
+    const side = new THREE.Vector3().crossVectors(outward, new THREE.Vector3(0, 1, 0));
+    const target = at.clone().lerp(systemCentres.active, 0.25).addScaledVector(side, -2.4);
+    controls.minDistance = 4;
+    flyCamera(target, position);
+  };
+  closeSettings(); select(null); probeCallout.hide();
+  if (view !== 'active') switchSystem('active', go); else go();
+}
+function leaveControlRoom() {
+  if (!roomReturn) return;
+  const back = roomReturn;
+  roomReturn = null;
+  flyCamera(back.target, back.position, () => { controls.minDistance = 21; });
 }
 function positionCallout(card, point) {
   calloutPoint.copy(point).project(camera);
@@ -1000,10 +1093,11 @@ function animate(now) {
   if (delta === null) return;
   updateScene(delta);
   updateFormations(delta);
-  if (!travel.update(delta)) controls.update();
+  if (!travel.update(delta) && !updateRoomFlight(delta)) controls.update();
   updateBackdrop();
   completionSystem.update(delta, paused, speed);
   probes.update(delta, paused ? 0 : delta * speed, simulationTime);
+  agents.update(delta, paused ? 0 : delta * speed, simulationTime);
   updateArrivalTags();
   updateLabels();
   updateOverlays(now);
@@ -1081,6 +1175,7 @@ function settleAll() {
   for (const planet of taskPlanets.values()) settlePlanet(planet);
   completionSystem.settleAll();
   probes.settle();
+  agents.settle();
   selectionRing.visible = false;
   refreshSelection();
 }
@@ -1176,14 +1271,25 @@ function applySnapshot(snapshot, { settle, animate }) {
   $('probe-return-note').textContent = probeReturnNotes[$('probe-return').value];
   $('planet-notes-style').value = notesPreferences.style;
   $('planet-notes-note').textContent = planetNotesNotes[notesPreferences.style] ?? '';
+  agents.setStyles({ working: preferences.agentWorking, waiting: preferences.agentWaiting, done: preferences.agentDone, failed: preferences.agentFailed });
+  agents.setCap(preferences.agentCap ?? 3);
+  agentsView.render(snapshot);
+  agents.apply(agentsView.sessions, { settle });
   probeCallout.render(snapshot);
   ui.render(snapshot); tasksView.render(snapshot); notesView.render(snapshot); refreshSelection(); updateLabels();
 }
 // Overview, Tasks and Notes are the header's views; Tasks and Notes float over the scene.
+let currentView = 'overview';
 function setView(name) {
+  const leaving = currentView;
+  currentView = name;
   tasksView.setOpen(name === 'tasks');
   notesView.setOpen(name === 'notes');
+  agentsView.setOpen(name === 'agents');
   document.body.classList.toggle('panel-open', name !== 'overview');
+  document.body.classList.toggle('agents-open', name === 'agents');
+  if (name === 'agents' && leaving !== 'agents') enterControlRoom();
+  else if (name !== 'agents' && leaving === 'agents') leaveControlRoom();
   for (const button of document.querySelectorAll('.nav-tabs [data-view]')) {
     if (button.dataset.view === name) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
@@ -1191,6 +1297,11 @@ function setView(name) {
 }
 for (const button of document.querySelectorAll('.nav-tabs [data-view]')) button.onclick = () => setView(button.dataset.view);
 tasksView = createTasksView({ controller: () => controller, focusTask, setView });
+const agentsView = createAgentsView({
+  onSessions: sessions => agents.apply(sessions),
+  onPreferences: patch => controller.savePreferences(patch),
+  focusTask, setView,
+});
 notesView = createNotesView({ controller: () => controller, focusTask, setView });
 const probeCallout = createProbeCallout({ controller: () => controller, focusTask, openNote: id => notesView.openNote(id) });
 ui = createAppUI({ controller: () => controller, selectTask: focusTask, selectedId: () => selected?.userData.task.id, switchSystem, openTasks: source => { tasksView.filter(source); setView('tasks'); } });

@@ -417,3 +417,27 @@ input.note-title:focus-visible{outline:none}input.note-title::placeholder{color:
 .picker-row img{width:14px;height:14px}.picker-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.picker-row small{color:var(--muted);font-size:11px}
 #notes-empty .link{font-size:12px}
 @media(max-width:900px){.notes-items{width:240px}.tasks-tools .tool{padding:0 10px}}
+/* Agents: control room beside the station, craft tags, and the Agents settings tab. */
+.agents-view{position:fixed;top:72px;right:var(--edge);bottom:20px;width:min(380px,calc(100vw - 2 * var(--edge)));z-index:6;display:flex;flex-direction:column;padding:20px 18px 12px;font-size:13px}
+.agents-view:not([hidden]){animation:tasks-in .18s cubic-bezier(.2,.8,.2,1)}
+@media (prefers-reduced-motion:reduce){.agents-view:not([hidden]){animation:none}}
+.agents-view h2{margin:0;font-size:16px}
+.agents-list{list-style:none;margin:14px 0 0;padding:0;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.agent-row{display:grid;grid-template-columns:108px 1fr auto;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:#151e3280;--state:var(--primary)}
+.agent-row.highlighted{border-color:var(--state)}
+.agent-row[data-state=waiting]{--state:var(--warning)}.agent-row[data-state=done]{--state:var(--success)}.agent-row[data-state=failed]{--state:var(--danger)}
+.agent-state{display:flex;align-items:center;gap:7px;color:var(--state);font-size:11px}.agent-state .dot{background:var(--state)}
+.agent-row[data-state=waiting] .agent-state .dot{animation:agent-pulse 1.8s ease-in-out infinite}
+@keyframes agent-pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.agent-row[data-state=waiting] .agent-state .dot{animation:none}}
+.agent-main{min-width:0;display:flex;flex-direction:column;gap:2px}.agent-main strong{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agent-main small{color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agent-tag{--note:#ffc46b}
+.agent-counts{position:fixed;inset:0;pointer-events:none;z-index:4}
+.agent-count{position:absolute;top:0;left:0;padding:1px 6px;border:1px solid #79bfff88;border-radius:9px;background:#0c1222cc;color:var(--primary-hover);font-size:10px;font-variant-numeric:tabular-nums}
+body.panel-open:not(.agents-open) .agent-counts{visibility:hidden}
+.settings-sub{margin:18px 0 0;font-size:12px;font-weight:600}
+.demo-agent-add{display:grid;grid-template-columns:1fr auto auto;gap:6px;margin-top:10px}.demo-agent-add select{min-width:0}
+.demo-agents{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:5px;max-height:180px;overflow:auto}
+.demo-agents li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:6px}.demo-agents span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+#agent-cap{width:100%;display:block;padding:8px 10px;margin-top:6px;border:1px solid var(--border);border-radius:8px;background:#151e32d9;color:var(--text);font:inherit;font-size:12px}
