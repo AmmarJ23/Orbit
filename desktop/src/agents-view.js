@@ -109,6 +109,11 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
     });
     save();
   };
+  // The control room's launch terminal. Phase 1 adds a demo session; phase 3 starts a real one.
+  function launch({ taskId, title, repo }) {
+    sessions.push({ id: `demo-agent-${Date.now().toString(36)}`, taskId, state: 'working', title, repo, started: Date.now() });
+    save();
+  }
   $('demo-agents-clear').onclick = () => { sessions = []; save(); };
   for (const state of AGENT_STATES) $('demo-agent-state').add(new Option(stateNames[state], state));
 
@@ -120,6 +125,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
   }
   $('agent-cap').onchange = event => onPreferences({ agentCap: Math.min(8, Math.max(1, Number(event.target.value) || 3)) });
   $('agent-room').onchange = event => onPreferences({ agentRoom: event.target.value });
+  $('agent-room-lights').onchange = event => onPreferences({ agentRoomLights: event.target.value });
 
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && open && !document.querySelector('dialog[open]')) setView('overview'); });
   setInterval(() => { if (open) drawRoom(); }, 30000);
@@ -132,6 +138,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       for (const state of AGENT_STATES) $(`agent-style-${state}`).value = preferences[`agent${state[0].toUpperCase()}${state.slice(1)}`];
       $('agent-cap').value = preferences.agentCap;
       $('agent-room').value = preferences.agentRoom;
+      $('agent-room-lights').value = preferences.agentRoomLights ?? 'amber';
       draw();
     },
     setOpen(value, panel = true) {
@@ -140,6 +147,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       if (value) drawRoom(); else highlighted = null;
     },
     highlight(id) { highlighted = id; drawRoom(); },
+    launch,
     get sessions() { return sessions; },
   };
 }

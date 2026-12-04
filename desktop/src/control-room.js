@@ -1,17 +1,22 @@
-// The agent control room: a small mission-control module beside the station that you stand in.
-// A bank of chunky terminals curves around you, one per agent session, written like the Claude
-// Code CLI. A wide window above them looks out on the real system. Drag to look around.
-// See DISCUSSION.md, "Agents".
+// The agent control room: a cockpit module beside the station that you sit in. A wide faceted
+// canopy wraps the front and climbs to the ceiling, so the system fills the view. Below it, a
+// curved dash holds the terminals: status screens for the sessions, a planet screen fed by a
+// camera that tracks one planet, and a launch terminal for that planet. The type and colours
+// follow the Claude Code CLI. Drag to look around. See DISCUSSION.md, "Agents".
 import * as THREE from 'three';
 
+const deg = THREE.MathUtils.degToRad;
 const S = 0.1; // Room units are metres; one metre is a tenth of a scene unit.
-const EYE = new THREE.Vector3(0, 1.5, 2.3);
-const WINDOW = { x: 2.3, bottom: 2.05, top: 3.45, z: -2.6 };
-const SLOTS = 7;
-const FOV = 62; // Wider than the overview, so the room feels like a room.
-const REST_AIM = THREE.MathUtils.degToRad(3); // Seated view: screens below, window above.
-const SCREEN = { w: 0.6, h: 0.45 };
-const TEX = { w: 640, h: 480 };
+const EYE = new THREE.Vector3(0, 1.3, 0);
+const FOV = 66; // Wider than the overview, so the cockpit feels like a cockpit.
+const REST_PITCH = deg(-4); // Seated view: screens low, canopy above.
+const CORE_ELEVATION = deg(15); // The core sits this far above the horizon, in the canopy.
+const CEILING = 2.45;
+const SILL = { r: 1.6, y: 1.32 };
+const STATUS = { w: 0.56, h: 0.4, tex: [700, 500], az: [-31, 31, -58, 58, -85, 85], y: 1.15 };
+const PLANET = { w: 0.82, h: 0.5, tex: [1024, 624], y: 1.2 };
+const LAUNCH = { w: 0.44, h: 0.22, tex: [800, 400] };
+const SLOTS = STATUS.az.length;
 const STATE = {
   working: { colour: '#79bfff', label: 'WORKING' },
   waiting: { colour: '#ffc46b', label: 'WAITING ON YOU' },
@@ -19,9 +24,13 @@ const STATE = {
   failed: { colour: '#ff8a8a', label: 'FAILED' },
 };
 const CLAUDE = '#d97757'; // The CLI's accent.
+const LIGHTS = { amber: CLAUDE, blue: '#79bfff' };
 const SPINNER = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢'];
 const VERBS = ['Thinking', 'Reading', 'Pondering', 'Tracing', 'Weighing', 'Drafting'];
 const FONT = '"SF Mono", Menlo, "JetBrains Mono", ui-monospace, monospace';
+const INK = { text: '#eef1f6', dim: '#a9b3c4', faint: '#7f8aa0', rule: '#34405a', panel: '#141c29', prompt: '#202a3a' };
+const PROMPTS = ['Investigate the timeout', 'Draft a fix', 'Write the tests', 'Review the diff', 'Plan the rollout', 'Trace the sync bug'];
+const REPOS = ['mypatil-web', 'orbit', 'gates-tradie-online', 'mypatil-api'];
 
 // Demo transcripts. Phase 2 replaces these with real hook events.
 const TOOL_POOL = [
@@ -46,110 +55,276 @@ function demoLog(session) {
   if (session.state === 'failed') lines.push({ kind: 'tool', text: 'Bash(npm run build)' }, { kind: 'error', text: 'Error: Cannot find module \'./ttl\'' }, { kind: 'error', text: 'Stopped: the build failed twice.' });
   return lines;
 }
+function clip(ctx, text, width) {
+  if (ctx.measureText(text).width <= width) return text;
+  while (text.length > 1 && ctx.measureText(text + '…').width > width) text = text.slice(0, -1);
+  return text + '…';
+}
+const elapsedText = started => {
+  const minutes = Math.max(0, Math.round((Date.now() - started) / 60000));
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+};
+// A point on the dash or canopy, by angle round the seat (0 is straight ahead) and distance.
+const at = (az, r, y) => new THREE.Vector3(Math.sin(az) * r, y, -Math.cos(az) * r);
+function canvasTexture(width, height, draw, repeat) {
+  const canvas = Object.assign(document.createElement('canvas'), { width, height });
+  draw(canvas.getContext('2d'), width, height);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) { texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(...repeat); }
+  return texture;
+}
 
-export function createControlRoom({ scene, camera, station, centre, glowTexture }) {
+export function createControlRoom({ scene, camera, station, centre, glowTexture, targets, anchorOf, onLaunch }) {
   const room = new THREE.Group();
   room.visible = false;
   scene.add(room);
   const body = new THREE.Group();
   body.scale.setScalar(S);
   room.add(body);
-  const hull = new THREE.MeshStandardMaterial({ color: 0x0a0f18, roughness: 0.8, metalness: 0.7, flatShading: true });
-  const trim = new THREE.MeshStandardMaterial({ color: 0x161d2a, roughness: 0.6, metalness: 0.7, flatShading: true });
-  const bezel = new THREE.MeshStandardMaterial({ color: 0x262b36, roughness: 0.75, metalness: 0.3, flatShading: true });
-  const glowLine = new THREE.MeshBasicMaterial({ color: 0x79bfff, transparent: true, opacity: 0.55 });
-  const box = (w, h, d, x, y, z, material = hull) => {
+
+  // Materials: dark gunmetal shell, lighter panel trim, carbon weave on the dash, grating underfoot.
+  const carbon = canvasTexture(64, 64, (g, w) => {
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const across = (x + y) % 2 === 0;
+      const gradient = across ? g.createLinearGradient(x * 8, 0, x * 8 + 8, 0) : g.createLinearGradient(0, y * 8, 0, y * 8 + 8);
+      gradient.addColorStop(0, '#161b23'); gradient.addColorStop(0.5, '#2a313d'); gradient.addColorStop(1, '#161b23');
+      g.fillStyle = gradient; g.fillRect(x * 8, y * 8, 8, 8);
+    }
+  }, [6, 2]);
+  const grating = canvasTexture(128, 128, (g, w) => {
+    g.fillStyle = '#121822'; g.fillRect(0, 0, w, w);
+    g.strokeStyle = '#2b3546'; g.lineWidth = 4;
+    for (let i = 0; i <= w; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, w); g.moveTo(0, i); g.lineTo(w, i); g.stroke(); }
+  }, [10, 9]);
+  const shell = new THREE.MeshStandardMaterial({ color: 0x1c2433, roughness: 0.75, metalness: 0.55, flatShading: true });
+  const panel = new THREE.MeshStandardMaterial({ color: 0x2a3344, roughness: 0.6, metalness: 0.5, flatShading: true });
+  const frame = new THREE.MeshStandardMaterial({ color: 0x232b39, roughness: 0.5, metalness: 0.75, flatShading: true });
+  const dash = new THREE.MeshStandardMaterial({ color: 0xffffff, map: carbon, roughness: 0.45, metalness: 0.4 });
+  const floor = new THREE.MeshStandardMaterial({ color: 0xffffff, map: grating, roughness: 0.9, metalness: 0.4 });
+  const bezel = new THREE.MeshStandardMaterial({ color: 0x3a4354, roughness: 0.5, metalness: 0.6 });
+  const rail = new THREE.MeshStandardMaterial({ color: 0x8e98aa, roughness: 0.4, metalness: 0.8 });
+  const cable = new THREE.MeshStandardMaterial({ color: 0x151a22, roughness: 0.9 });
+  // Ambient strips take the Room lights setting; toneMapped off keeps them vivid.
+  const led = new THREE.MeshBasicMaterial({ color: CLAUDE, toneMapped: false });
+  const ledSoft = new THREE.MeshBasicMaterial({ color: CLAUDE, transparent: true, opacity: 0.45, toneMapped: false });
+  const box = (w, h, d, x, y, z, material = shell, parent = body) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z);
+    parent.add(mesh);
+    return mesh;
+  };
+  const Z = new THREE.Vector3(0, 0, 1);
+  const beam = (a, b, t, material = frame) => {
+    const dir = b.clone().sub(a);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(t, t, dir.length()), material);
+    mesh.position.copy(a).add(b).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(Z, dir.normalize());
     body.add(mesh);
     return mesh;
   };
-  // Shell: floor, ceiling, back and side walls, and a front wall framed round the window.
-  box(6.4, 0.1, 6, 0, -0.05, 0.2);
-  box(6.4, 0.1, 6, 0, 3.95, 0.2);
-  box(6.4, 4, 0.1, 0, 1.95, 3.2);
-  for (const side of [-1, 1]) box(0.1, 4, 6, side * 3.2, 1.95, 0.2);
-  box(6.4, WINDOW.bottom, 0.12, 0, WINDOW.bottom / 2, WINDOW.z);
-  box(6.4, 4 - WINDOW.top, 0.12, 0, (4 + WINDOW.top) / 2, WINDOW.z);
-  for (const side of [-1, 1]) box(3.2 - WINDOW.x, WINDOW.top - WINDOW.bottom, 0.12, side * (3.2 + WINDOW.x) / 2, (WINDOW.top + WINDOW.bottom) / 2, WINDOW.z);
-  // Window frame: a lit strip along the sill and struts, mission-control style.
-  box(WINDOW.x * 2, 0.04, 0.05, 0, WINDOW.bottom + 0.02, WINDOW.z + 0.08, glowLine);
-  for (const x of [-WINDOW.x, -WINDOW.x / 3, WINDOW.x / 3, WINDOW.x]) box(0.07, WINDOW.top - WINDOW.bottom, 0.1, x, (WINDOW.top + WINDOW.bottom) / 2, WINDOW.z + 0.04, trim);
-  // Ceiling light strips and wall ribs.
-  for (const x of [-1.6, 0, 1.6]) box(0.08, 0.03, 4.6, x, 3.88, 0.4, new THREE.MeshBasicMaterial({ color: 0x9cc8ff, transparent: true, opacity: 0.35 }));
-  for (const z of [-1.2, 0.4, 2]) for (const side of [-1, 1]) box(0.14, 3.9, 0.14, side * 3.12, 1.95, z, trim);
+  const arcBox = (az, r, y, w, h, d, material) => { const mesh = box(w, h, d, 0, 0, 0, material); mesh.position.copy(at(az, r, y)); mesh.rotation.y = -az; return mesh; };
 
-  // A curved desk around you, with one terminal per slot standing on it.
-  const arc = i => THREE.MathUtils.degToRad(-66 + i * (132 / (SLOTS - 1)));
-  const deskRadius = 1.95;
-  for (let i = 0; i < SLOTS; i++) {
-    const a = arc(i);
-    const desk = box(0.92, 0.08, 0.62, EYE.x + Math.sin(a) * deskRadius, 0.92, EYE.z - Math.cos(a) * deskRadius, trim);
-    desk.rotation.y = -a;
-    const leg = box(0.9, 0.9, 0.06, EYE.x + Math.sin(a) * (deskRadius + 0.26), 0.45, EYE.z - Math.cos(a) * (deskRadius + 0.26));
-    leg.rotation.y = -a;
+  // Shell behind the canopy: floor grating, ceiling, back and side walls.
+  box(3.8, 0.04, 3.3, 0, -0.02, -0.15, floor);
+  box(3.5, 0.06, 1.95, 0, CEILING + 0.03, 0.5);
+  box(3.5, CEILING, 0.06, 0, CEILING / 2, 1.45);
+  for (const side of [-1, 1]) {
+    box(0.06, CEILING, 1.25, side * 1.64, CEILING / 2, 0.83);
+    // Wall ribs, a seam, a handrail on standoffs, and a strip where the wall meets the floor.
+    for (const z of [0.35, 0.9, 1.4]) box(0.08, CEILING, 0.08, side * 1.6, CEILING / 2, z, frame);
+    box(0.02, 0.02, 1.1, side * 1.6, 1.05, 0.85, frame);
+    box(0.04, 0.04, 0.9, side * 1.5, 1.72, 0.85, rail);
+    for (const z of [0.45, 1.25]) box(0.12, 0.025, 0.025, side * 1.56, 1.72, z, rail);
+    box(0.02, 0.015, 1.1, side * 1.6, 0.03, 0.85, led);
   }
-  const canvasFor = () => Object.assign(document.createElement('canvas'), { width: TEX.w, height: TEX.h });
-  const screens = [];
-  for (let i = 0; i < SLOTS; i++) {
-    const a = arc(i);
+  for (const x of [-0.6, 0.6]) box(0.05, 0.015, 1.7, x, CEILING - 0.01, 0.55, ledSoft);
+
+  // Canopy: six ribs from the sill to the ceiling, bowed out at mid height, so the panes are facets.
+  const ribs = [-100, -60, -20, 20, 60, 100].map(deg);
+  const sill = az => at(az, SILL.r, SILL.y);
+  const top = az => Math.abs(az) > deg(80) ? new THREE.Vector3(Math.sign(az) * 1.56, CEILING, 0.32) : new THREE.Vector3(0.95 * az / deg(60), CEILING, -0.45);
+  const mid = az => sill(az).lerp(top(az), 0.5).add(new THREE.Vector3(Math.sin(az), 0.1, -Math.cos(az)).multiplyScalar(0.24));
+  const points = ribs.map(az => [sill(az), mid(az), top(az)]);
+  const glass = [];
+  const quad = (a, b, c, d) => glass.push(...a.toArray(), ...b.toArray(), ...c.toArray(), ...a.toArray(), ...c.toArray(), ...d.toArray());
+  points.forEach(([s, m, t], i) => {
+    beam(s, m, 0.07); beam(m, t, 0.07);
+    const next = points[i + 1];
+    if (!next) return;
+    beam(s, next[0], 0.06); beam(m, next[1], 0.045); beam(t, next[2], 0.08);
+    quad(s, next[0], next[1], m); quad(m, next[1], next[2], t);
+    // A lit strip along the inside of the sill.
+    const a = s.clone().multiplyScalar(0.985), b = next[0].clone().multiplyScalar(0.985);
+    a.y = b.y = SILL.y + 0.035;
+    beam(a, b, 0.018, led);
+  });
+  const glassGeometry = new THREE.BufferGeometry();
+  glassGeometry.setAttribute('position', new THREE.Float32BufferAttribute(glass, 3));
+  body.add(new THREE.Mesh(glassGeometry, new THREE.MeshBasicMaterial({ color: 0x9cc8ff, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false })));
+
+  // Dash: a carbon top, a glare shield up to the sill and a fascia down to the floor, with an
+  // ambient strip under the front lip.
+  for (let az = -95; az <= 95; az += 10) {
+    const a = deg(az);
+    arcBox(a, 1.33, 0.82, 2 * 1.66 * Math.sin(deg(5)) + 0.02, 0.05, 0.66, dash);
+    arcBox(a, 1.63, 1.07, 2 * 1.63 * Math.sin(deg(5)) + 0.02, 0.5, 0.05, shell);
+    arcBox(a, 1.0, 0.4, 2 * 1.0 * Math.sin(deg(5)) + 0.02, 0.8, 0.05, shell);
+    arcBox(a, 0.985, 0.785, 2 * 1.0 * Math.sin(deg(5)) + 0.02, 0.014, 0.014, led);
+  }
+
+  // Centre tunnel, supercar style: carbon, two levers, a dial and a row of small lights.
+  box(0.36, 0.5, 0.75, 0, 0.25, -0.62, dash);
+  const lever = new THREE.Group();
+  for (const x of [-0.06, 0.06]) {
+    const arm = box(0.025, 0.2, 0.025, x, 0.6, -0.52, rail, lever);
+    arm.rotation.x = deg(-18);
+    box(0.06, 0.04, 0.05, x, 0.7, -0.55, bezel, lever);
+    box(0.062, 0.008, 0.052, x, 0.722, -0.55, led, lever);
+  }
+  body.add(lever);
+  const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.03, 12), bezel);
+  dial.position.set(0, 0.515, -0.82);
+  body.add(dial);
+  box(0.004, 0.008, 0.05, 0, 0.532, -0.82, led).rotation.y = 0.6;
+
+  // Side consoles by the seat: a keypad on the left, a throttle quadrant on the right.
+  for (const side of [-1, 1]) {
+    box(0.22, 0.62, 0.8, side * 0.5, 0.31, -0.05, shell);
+    box(0.23, 0.03, 0.81, side * 0.5, 0.635, -0.05, dash);
+  }
+  for (let i = 0; i < 9; i++) box(0.04, 0.015, 0.04, -0.5 + (i % 3 - 1) * 0.055, 0.656, -0.25 + Math.floor(i / 3) * 0.055, bezel);
+  for (const z of [-0.2, -0.1]) { const arm = box(0.02, 0.14, 0.02, 0.5, 0.7, z, rail); arm.rotation.x = deg(14); box(0.05, 0.03, 0.035, 0.5, 0.77, z - 0.015, bezel); }
+
+  // Overhead panel: switch groups with stencilled labels, toggles and indicator lights.
+  const overhead = new THREE.Group();
+  overhead.position.set(0, CEILING - 0.08, -0.05);
+  overhead.rotation.x = deg(8);
+  body.add(overhead);
+  box(1.06, 0.06, 0.74, 0, 0, 0, panel, overhead);
+  const labels = canvasTexture(1024, 720, (g, w, h) => {
+    g.fillStyle = '#273042'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#d7dde8'; g.fillStyle = '#d7dde8'; g.lineWidth = 3;
+    g.font = `bold 30px ${FONT}`; g.textAlign = 'center';
+    const groups = [['POWER', 60, 60], ['COMMS', 370, 60], ['AGENTS', 680, 60], ['SYNC', 60, 390], ['TELEMETRY', 370, 390], ['CANOPY', 680, 390]];
+    for (const [name, x, y] of groups) { g.strokeRect(x, y, 284, 270); g.fillText(name, x + 142, y + 42); }
+  });
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 0.72), new THREE.MeshStandardMaterial({ map: labels, roughness: 0.7, metalness: 0.3 }));
+  face.rotation.x = Math.PI / 2;
+  face.position.y = -0.031;
+  overhead.add(face);
+  const indicators = [];
+  const lampColours = ['#79bfff', '#ffc46b', '#9fe3bf', '#ff8a8a', CLAUDE];
+  for (let group = 0; group < 6; group++) {
+    const gx = -0.51 + 0.06 + (group % 3) * 0.303 + 0.139;
+    const gz = -0.36 + (group < 3 ? 0.06 : 0.385) + 0.16;
+    for (let i = 0; i < 3; i++) {
+      const toggle = box(0.016, 0.05, 0.016, gx - 0.07 + i * 0.07, -0.055, gz, rail, overhead);
+      toggle.rotation.x = (group + i) % 2 ? 0.45 : -0.45;
+      const lamp = new THREE.Mesh(new THREE.PlaneGeometry(0.035, 0.02), new THREE.MeshBasicMaterial({ color: lampColours[(group * 3 + i) % lampColours.length], toneMapped: false, transparent: true }));
+      lamp.rotation.x = Math.PI / 2;
+      lamp.position.set(gx - 0.07 + i * 0.07, -0.033, gz + 0.07);
+      overhead.add(lamp);
+      indicators.push({ lamp, phase: hash(`${group}:${i}`) % 100 / 16, blink: (group * 3 + i) % 4 === 0 });
+    }
+  }
+
+  // Cable bundles from the overhead panel across the ceiling and down the back corners.
+  for (const side of [-1, 1]) for (const offset of [0, 0.05]) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * (0.5 + offset), CEILING - 0.05, 0.3), new THREE.Vector3(side * (1.2 + offset), CEILING - 0.07, 0.9),
+      new THREE.Vector3(side * (1.55 - offset), CEILING - 0.3, 1.38), new THREE.Vector3(side * (1.55 - offset), 0.05, 1.38),
+    ]);
+    body.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.018, 5), cable));
+  }
+
+  // Terminals. Each is a slim screen on a short stand, its face towards the seat.
+  const glowSpill = colour => {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture, color: colour, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    sprite.scale.set(1.2, 0.7, 1);
+    return sprite;
+  };
+  function terminal({ w, h, tex: [tw, th] }, position, yaw, tilt, map) {
     const unit = new THREE.Group();
-    unit.position.set(EYE.x + Math.sin(a) * (deskRadius + 0.12), 1.3, EYE.z - Math.cos(a) * (deskRadius + 0.12));
-    unit.rotation.y = -a;
-    // A chunky CRT case: deeper at the back, a thick bezel round the glass.
-    const caseMesh = new THREE.Mesh(new THREE.BoxGeometry(SCREEN.w + 0.12, SCREEN.h + 0.12, 0.34), bezel);
-    // The unit's +z faces you; the case runs back from the glass.
-    caseMesh.position.z = -0.17;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(SCREEN.w * 0.7, SCREEN.h * 0.7, 0.2), bezel);
-    back.position.z = -0.42;
-    const canvas = canvasFor();
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = 4;
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN.w, SCREEN.h), new THREE.MeshBasicMaterial({ map: texture }));
-    glass.position.z = 0.005;
-    // Screen glow spills onto the desk.
-    const spill = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture, color: 0x79bfff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-    spill.scale.set(1.3, 0.9, 1);
-    spill.position.set(0, -0.32, 0.05);
-    unit.add(caseMesh, back, glass, spill);
-    unit.rotateX(THREE.MathUtils.degToRad(-8));
+    unit.position.copy(position);
+    unit.rotation.y = yaw;
+    const frameMesh = new THREE.Mesh(new THREE.BoxGeometry(w + 0.024, h + 0.024, 0.03), bezel);
+    frameMesh.position.z = -0.016;
+    const stand = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.05), frame);
+    stand.position.set(0, -h / 2 - 0.04, -0.06);
+    let canvas = null, ctx = null, texture = map;
+    if (!texture) {
+      canvas = Object.assign(document.createElement('canvas'), { width: tw, height: th });
+      ctx = canvas.getContext('2d');
+      texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = 4;
+    }
+    // Canvas screens skip tone mapping so the text stays bright; the planet feed keeps it.
+    const glassMesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texture, toneMapped: Boolean(map) }));
+    glassMesh.position.z = 0.001;
+    const spill = glowSpill(0x79bfff);
+    spill.position.set(0, -h / 2 - 0.05, 0.12);
+    unit.add(frameMesh, stand, glassMesh, spill);
+    unit.rotateX(tilt);
     body.add(unit);
-    glass.userData.slot = i;
-    screens.push({ unit, glass, canvas, ctx: canvas.getContext('2d'), texture, spill, session: null, key: '', log: [], nextLine: 2 + i * 0.7 });
+    return { unit, stand, glass: glassMesh, canvas, ctx, texture, spill };
   }
-  const light = new THREE.PointLight(0x9cc8ff, 0.6, 0.9, 2);
-  light.position.set(0, 3.2 * S, 0.6 * S);
-  room.add(light);
+  const screens = STATUS.az.map((az, slot) => {
+    const screen = terminal(STATUS, at(deg(az), 1.3, STATUS.y), -deg(az), deg(-10));
+    screen.glass.userData.action = { type: 'session', slot };
+    return Object.assign(screen, { session: null, overflow: 0, key: '', log: [], nextLine: 2 + slot * 0.7 });
+  });
 
-  // Place the module just off the station on the side that faces the system, its window aimed at
-  // the core. The eye looks up a little at the window, so the room tips to put the core in it.
+  // Planet screen: a render target fed by a camera that tracks the chosen planet, with a HUD over it.
+  const feed = new THREE.WebGLRenderTarget(640, 390, { samples: 2 });
+  const planetScreen = terminal(PLANET, at(0, 1.3, PLANET.y), 0, deg(-8), feed.texture);
+  planetScreen.glass.userData.action = { type: 'planet' };
+  const hudCanvas = Object.assign(document.createElement('canvas'), { width: PLANET.tex[0], height: PLANET.tex[1] });
+  const hud = { canvas: hudCanvas, ctx: hudCanvas.getContext('2d'), texture: new THREE.CanvasTexture(hudCanvas) };
+  hud.texture.colorSpace = THREE.SRGBColorSpace;
+  const hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(PLANET.w, PLANET.h), new THREE.MeshBasicMaterial({ map: hud.texture, transparent: true, toneMapped: false, depthWrite: false }));
+  hudMesh.position.z = 0.002;
+  planetScreen.unit.add(hudMesh);
+  const tracker = new THREE.PerspectiveCamera(32, PLANET.w / PLANET.h, 0.01, 200);
+  const trackerAim = new THREE.Vector3();
+
+  // Launch terminal: reclined on the dash below the planet screen.
+  const launch = terminal(LAUNCH, at(0, 1.07, 0.9), 0, deg(-38));
+  launch.glass.userData.action = { type: 'launch' };
+  launch.stand.visible = false;
+  const launchState = { prompt: 0, repo: 0, last: null, flash: 0 };
+
+  const fill = new THREE.PointLight(0xc4d8ff, 1.6, 0.42, 1);
+  fill.position.set(0, 2.1 * S, 0.3 * S);
+  const glow = new THREE.PointLight(CLAUDE, 0.18, 0.16, 1);
+  glow.position.set(0, 0.6 * S, -0.7 * S);
+  room.add(fill, glow);
+
+  // Place the module just off the station on the side that faces the system, the canopy aimed at
+  // the core. The room tips so the core sits above the horizon, in the canopy.
   const stationAt = new THREE.Vector3();
   function place() {
     station.getWorldPosition(stationAt);
     const toCentre = centre.clone().sub(stationAt).normalize();
     room.position.copy(stationAt).addScaledVector(toCentre, 1.6);
     room.lookAt(room.position.clone().multiplyScalar(2).sub(centre));
-    const windowMid = new THREE.Vector3(0, (WINDOW.top + WINDOW.bottom) / 2, WINDOW.z);
-    const toWindow = windowMid.sub(EYE);
-    room.rotateX(-Math.atan2(toWindow.y, -toWindow.z));
+    room.rotateX(-CORE_ELEVATION);
     room.updateMatrixWorld(true);
   }
 
-  // Free look from a fixed seat: yaw and pitch, eased, within the room.
-  const look = { yaw: 0, pitch: 0, yawTo: 0, pitchTo: 0 };
+  // Free look from the seat: yaw and pitch in the room's own frame, eased.
+  const look = { yaw: 0, pitch: REST_PITCH, yawTo: 0, pitchTo: REST_PITCH };
   const eyeWorld = new THREE.Vector3();
   const lookAt = new THREE.Vector3();
   const roomUp = new THREE.Vector3();
-  const baseTilt = () => { const toWindow = new THREE.Vector3(0, (WINDOW.top + WINDOW.bottom) / 2, WINDOW.z).sub(EYE); return Math.atan2(toWindow.y, -toWindow.z); };
   function pose(delta) {
     const k = 1 - Math.exp(-delta * 8);
     look.yaw += (look.yawTo - look.yaw) * k;
     look.pitch += (look.pitchTo - look.pitch) * k;
     eyeWorld.copy(EYE).multiplyScalar(S);
     room.localToWorld(eyeWorld);
-    const pitch = baseTilt() + look.pitch;
-    lookAt.set(Math.sin(look.yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(look.yaw) * Math.cos(pitch)).multiplyScalar(S).add(EYE.clone().multiplyScalar(S));
+    lookAt.set(Math.sin(look.yaw) * Math.cos(look.pitch), Math.sin(look.pitch), -Math.cos(look.yaw) * Math.cos(look.pitch)).add(EYE).multiplyScalar(S);
     room.localToWorld(lookAt);
     roomUp.set(0, 1, 0).applyQuaternion(room.quaternion);
     camera.position.copy(eyeWorld);
@@ -157,105 +332,99 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture 
     camera.lookAt(lookAt);
   }
   function drag(dx, dy) {
-    look.yawTo = THREE.MathUtils.clamp(look.yawTo - dx * 0.004, -1.25, 1.25);
-    look.pitchTo = THREE.MathUtils.clamp(look.pitchTo + dy * 0.003, -0.8, 0.25);
+    look.yawTo = THREE.MathUtils.clamp(look.yawTo - dx * 0.004, -1.35, 1.35);
+    look.pitchTo = THREE.MathUtils.clamp(look.pitchTo + dy * 0.003, -0.85, 1.15);
   }
 
-  // Terminals: Claude Code CLI style, on a dark CRT with scanlines and a soft vignette.
+  // Status screens: Claude Code CLI type on a lit dark-blue panel, with faint scanlines.
   function drawScreen(screen, time) {
     const { ctx, session } = screen;
-    const W = TEX.w, H = TEX.h;
-    ctx.fillStyle = '#0a0e14';
+    const [W, H] = STATUS.tex;
+    const background = ctx.createLinearGradient(0, 0, 0, H);
+    background.addColorStop(0, '#18212f'); background.addColorStop(1, '#111824');
+    ctx.fillStyle = background;
     ctx.fillRect(0, 0, W, H);
     if (!session) {
-      ctx.fillStyle = '#2a3446';
-      ctx.font = `22px ${FONT}`;
-      ctx.fillText(screen.overflow ? `+${screen.overflow} more sessions` : 'NO SIGNAL', 40, H / 2);
+      ctx.fillStyle = INK.faint;
+      ctx.font = `24px ${FONT}`;
+      ctx.fillText(screen.overflow ? `+${screen.overflow} more sessions` : '✻ standing by', 40, H / 2);
     } else {
       const state = STATE[session.state];
-      // Header: the CLI mark, the session, and a state lamp.
-      ctx.font = `bold 22px ${FONT}`;
-      ctx.fillStyle = CLAUDE;
-      ctx.fillText('✻', 28, 46);
-      ctx.fillStyle = '#e6e8ee';
-      ctx.fillText(clip(ctx, session.title, W - 300), 60, 46);
-      const blink = session.state === 'waiting' ? 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(time * 3)) : 1;
+      const blink = session.state === 'waiting' ? 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(time * 3)) : 1;
+      // A band in the state's colour along the top: the screen's state from across the room.
       ctx.globalAlpha = blink;
       ctx.fillStyle = state.colour;
-      ctx.beginPath(); ctx.arc(W - 36, 38, 9, 0, Math.PI * 2); ctx.fill();
-      ctx.font = `bold 18px ${FONT}`;
+      ctx.fillRect(0, 0, W, 10);
+      ctx.beginPath(); ctx.arc(W - 36, 46, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.font = `bold 19px ${FONT}`;
       ctx.textAlign = 'right';
-      ctx.fillText(state.label, W - 56, 44);
+      ctx.fillText(state.label, W - 56, 53);
       ctx.textAlign = 'left';
-      // A band in the state's colour along the top: the screen's state from across the room.
-      ctx.fillRect(0, 0, W, 8);
       ctx.globalAlpha = 1;
-      ctx.font = `15px ${FONT}`;
-      ctx.fillStyle = '#7d8799';
-      ctx.fillText(clip(ctx, `${session.taskName ?? 'No task'} · ${session.repo} · ${session.elapsed}`, W - 56), 28, 76);
-      ctx.strokeStyle = '#2a3446';
-      ctx.beginPath(); ctx.moveTo(28, 92); ctx.lineTo(W - 28, 92); ctx.stroke();
-      // Transcript: the last lines that fit, newest at the bottom.
-      const lineHeight = 26;
-      const spare = session.state === 'working' ? 2 : 0;
-      const rows = Math.floor((H - 120) / lineHeight) - spare;
-      const shown = screen.log.slice(-rows);
-      let y = 124;
+      ctx.font = `bold 24px ${FONT}`;
+      ctx.fillStyle = CLAUDE;
+      ctx.fillText('✻', 28, 54);
+      ctx.fillStyle = INK.text;
+      ctx.fillText(clip(ctx, session.title, W - 330), 62, 54);
       ctx.font = `17px ${FONT}`;
-      for (const line of shown) {
-        drawLine(ctx, line, y, W);
-        y += lineHeight;
-      }
+      ctx.fillStyle = INK.dim;
+      ctx.fillText(clip(ctx, `${session.taskName ?? 'No task'} · ${session.repo} · ${session.elapsed}`, W - 56), 28, 86);
+      ctx.strokeStyle = INK.rule;
+      ctx.beginPath(); ctx.moveTo(28, 102); ctx.lineTo(W - 28, 102); ctx.stroke();
+      // Transcript: the last lines that fit, newest at the bottom.
+      const lineHeight = 28;
+      const spare = session.state === 'working' ? 2 : 0;
+      const rows = Math.floor((H - 132) / lineHeight) - spare;
+      let y = 138;
+      ctx.font = `18px ${FONT}`;
+      for (const line of screen.log.slice(-rows)) { drawLine(ctx, line, y, W); y += lineHeight; }
       if (session.state === 'working') {
         const glyph = SPINNER[Math.floor(time * 8) % SPINNER.length];
         const verb = VERBS[(hash(session.id) + Math.floor(time / 6)) % VERBS.length];
         ctx.fillStyle = CLAUDE;
         ctx.fillText(`${glyph} ${verb}…`, 28, y + 8);
-        ctx.fillStyle = '#7d8799';
+        ctx.fillStyle = INK.faint;
         ctx.fillText(`(${Math.floor(time % 60 + 4)}s · esc to interrupt)`, 28 + ctx.measureText(`${glyph} ${verb}… `).width, y + 8);
       }
     }
-    // CRT: scanlines, a vignette and a faint curved sheen.
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    for (let line = 0; line < H; line += 3) ctx.fillRect(0, line, W, 1);
-    const vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.85);
-    vignette.addColorStop(0, 'rgba(0,0,0,0)');
-    vignette.addColorStop(1, 'rgba(0,0,0,0.6)');
-    ctx.fillStyle = vignette;
-    ctx.fillRect(0, 0, W, H);
+    scanlines(ctx, W, H);
     screen.texture.needsUpdate = true;
   }
-  function clip(ctx, text, width) {
-    if (ctx.measureText(text).width <= width) return text;
-    while (text.length > 1 && ctx.measureText(text + '…').width > width) text = text.slice(0, -1);
-    return text + '…';
+  function scanlines(ctx, W, H) {
+    ctx.fillStyle = 'rgba(0,0,0,0.07)';
+    for (let line = 0; line < H; line += 3) ctx.fillRect(0, line, W, 1);
+    const vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H);
+    vignette.addColorStop(0, 'rgba(0,0,0,0)');
+    vignette.addColorStop(1, 'rgba(0,0,0,0.28)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, W, H);
   }
   function drawLine(ctx, line, y, W) {
     const max = W - 70;
     if (line.kind === 'prompt') {
-      ctx.fillStyle = '#1c2330';
-      ctx.fillRect(22, y - 19, W - 44, 26);
-      ctx.fillStyle = '#9aa3b5';
+      ctx.fillStyle = INK.prompt;
+      ctx.fillRect(22, y - 20, W - 44, 28);
+      ctx.fillStyle = INK.dim;
       ctx.fillText(clip(ctx, `> ${line.text}`, max), 32, y);
     } else if (line.kind === 'tool') {
-      ctx.fillStyle = '#e6e8ee';
+      ctx.fillStyle = INK.text;
       ctx.fillText('⏺', 28, y);
       const paren = line.text.indexOf('(');
-      ctx.font = `bold 17px ${FONT}`;
       const name = paren > 0 ? line.text.slice(0, paren) : line.text;
+      ctx.font = `bold 18px ${FONT}`;
       ctx.fillText(name, 54, y);
       const nameWidth = ctx.measureText(name).width;
-      ctx.font = `17px ${FONT}`;
-      ctx.fillStyle = '#9aa3b5';
+      ctx.font = `18px ${FONT}`;
+      ctx.fillStyle = INK.dim;
       if (paren > 0) ctx.fillText(clip(ctx, line.text.slice(paren), max - nameWidth - 30), 54 + nameWidth, y);
     } else if (line.kind === 'result') {
-      ctx.fillStyle = '#7d8799';
+      ctx.fillStyle = INK.faint;
       ctx.fillText(clip(ctx, `  ⎿  ${line.text}`, max), 28, y);
     } else if (line.kind === 'ask') {
       ctx.fillStyle = STATE.waiting.colour;
       ctx.fillText(clip(ctx, line.text, max), 28, y);
     } else if (line.kind === 'choice') {
-      ctx.fillStyle = '#e6e8ee';
+      ctx.fillStyle = INK.text;
       ctx.fillText(clip(ctx, line.text, max), 28, y);
     } else if (line.kind === 'done') {
       ctx.fillStyle = STATE.done.colour;
@@ -267,32 +436,192 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture 
     }
   }
 
-  // Sessions: waiting first, so the screens straight ahead hold what needs you.
-  function setSessions(sessions, taskName) {
+  // The tracked planet: chosen with the arrows on the planet screen, shared with the launch terminal.
+  let sessions = [];
+  let taskName = () => null;
+  let targetId = null;
+  const list = () => targets();
+  const current = () => list().find(target => target.id === targetId) ?? null;
+  function chooseDefault() {
+    const ids = list().map(target => target.id);
+    if (ids.includes(targetId)) return;
+    const waiting = sessions.find(session => session.state === 'waiting' && ids.includes(session.taskId));
+    const any = sessions.find(session => ids.includes(session.taskId));
+    targetId = waiting?.taskId ?? any?.taskId ?? ids[0] ?? null;
+  }
+  function step(direction) {
+    const all = list();
+    if (!all.length) return;
+    const index = all.findIndex(target => target.id === targetId);
+    targetId = all[(index + direction + all.length) % all.length].id;
+  }
+
+  function drawHud(time) {
+    const { ctx } = hud;
+    const [W, H] = PLANET.tex;
+    ctx.clearRect(0, 0, W, H);
+    const all = list();
+    const target = current();
+    // Top bar: the CLI mark, what is tracked, and its place in the list.
+    ctx.fillStyle = 'rgba(10,15,24,0.72)';
+    ctx.fillRect(0, 0, W, 70);
+    ctx.font = `bold 26px ${FONT}`;
+    ctx.fillStyle = CLAUDE;
+    ctx.fillText('✻', 26, 45);
+    ctx.fillStyle = INK.faint;
+    ctx.fillText('TRACKING', 62, 45);
+    ctx.fillStyle = INK.text;
+    const offset = 62 + ctx.measureText('TRACKING  ').width;
+    ctx.fillText(clip(ctx, target?.title ?? 'No planets in the system', W - offset - 120), offset, 45);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = INK.faint;
+    if (target) ctx.fillText(`${all.indexOf(target) + 1}/${all.length}`, W - 26, 45);
+    ctx.textAlign = 'left';
+    // Reticle: corner brackets and a slow turning ring of ticks.
+    ctx.strokeStyle = 'rgba(156,200,255,0.75)';
+    ctx.lineWidth = 3;
+    const cx = W / 2, cy = H / 2 + 20, r = 150;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + sx * r, cy + sy * (r - 40)); ctx.lineTo(cx + sx * r, cy + sy * r); ctx.lineTo(cx + sx * (r - 40), cy + sy * r);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 24; i++) {
+      const a = i / 24 * Math.PI * 2 + time * 0.2;
+      const inner = i % 6 === 0 ? 112 : 122;
+      ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner); ctx.lineTo(cx + Math.cos(a) * 130, cy + Math.sin(a) * 130); ctx.stroke();
+    }
+    // Arrows to step through the planets.
+    if (all.length > 1) for (const [x, glyph] of [[60, '◀'], [W - 60, '▶']]) {
+      ctx.fillStyle = 'rgba(10,15,24,0.6)';
+      ctx.beginPath(); ctx.arc(x, cy, 38, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = INK.text;
+      ctx.font = `30px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(glyph, x, cy + 11);
+      ctx.textAlign = 'left';
+    }
+    // Bottom bar: the sessions on this planet, by state.
+    ctx.fillStyle = 'rgba(10,15,24,0.72)';
+    ctx.fillRect(0, H - 62, W, 62);
+    ctx.font = `21px ${FONT}`;
+    const here = target ? sessions.filter(session => session.taskId === target.id) : [];
+    let x = 26;
+    if (!here.length) { ctx.fillStyle = INK.faint; ctx.fillText(target ? 'No agents here · launch one below' : '', x, H - 24); }
+    for (const state of Object.keys(STATE)) {
+      const n = here.filter(session => session.state === state).length;
+      if (!n) continue;
+      ctx.fillStyle = STATE[state].colour;
+      ctx.beginPath(); ctx.arc(x + 8, H - 31, 8, 0, Math.PI * 2); ctx.fill();
+      const text = `${n} ${STATE[state].label.toLowerCase()}`;
+      ctx.fillText(text, x + 24, H - 24);
+      x += 24 + ctx.measureText(text).width + 30;
+    }
+    if (target) { ctx.textAlign = 'right'; ctx.fillStyle = INK.faint; ctx.fillText('click to fly there', W - 26, H - 24); ctx.textAlign = 'left'; }
+    ctx.fillStyle = 'rgba(0,0,0,0.06)';
+    for (let line = 0; line < H; line += 3) ctx.fillRect(0, line, W, 1);
+    hud.texture.needsUpdate = true;
+  }
+
+  function drawLaunch(time) {
+    const { ctx } = launch;
+    const [W, H] = LAUNCH.tex;
+    const background = ctx.createLinearGradient(0, 0, 0, H);
+    background.addColorStop(0, '#1a2332'); background.addColorStop(1, '#121a26');
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, W, H);
+    const target = current();
+    ctx.font = `bold 28px ${FONT}`;
+    ctx.fillStyle = CLAUDE;
+    ctx.fillText('✻', 30, 50);
+    ctx.fillStyle = INK.text;
+    ctx.fillText('Launch an agent', 68, 50);
+    ctx.font = `18px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = INK.faint;
+    ctx.fillText('demo', W - 30, 48);
+    ctx.textAlign = 'left';
+    ctx.strokeStyle = INK.rule;
+    ctx.beginPath(); ctx.moveTo(30, 72); ctx.lineTo(W - 30, 72); ctx.stroke();
+    const rows = [['planet', target ? `◆ ${target.title}` : 'Choose a planet above'], ['repo', `${REPOS[launchState.repo]}  ↻`], ['prompt', `> ${PROMPTS[launchState.prompt]}${Math.floor(time * 2) % 2 ? '▌' : ' '}`]];
+    ctx.font = `22px ${FONT}`;
+    rows.forEach(([label, value], i) => {
+      const y = 118 + i * 46;
+      ctx.fillStyle = INK.faint;
+      ctx.fillText(label, 30, y);
+      ctx.fillStyle = i === 2 ? INK.text : INK.dim;
+      ctx.fillText(clip(ctx, value, W - 180), 150, y);
+    });
+    // The button: an outlined key that fills for a moment after a launch.
+    const ready = Boolean(target);
+    ctx.globalAlpha = ready ? 1 : 0.4;
+    ctx.fillStyle = launchState.flash > 0 ? CLAUDE : 'rgba(217,119,87,0.16)';
+    ctx.strokeStyle = CLAUDE;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(30, 262, W - 60, 64, 12); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = launchState.flash > 0 ? '#1a1310' : CLAUDE;
+    ctx.font = `bold 26px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('⏎  LAUNCH', W / 2, 303);
+    ctx.textAlign = 'left';
+    ctx.globalAlpha = 1;
+    ctx.font = `18px ${FONT}`;
+    ctx.fillStyle = INK.faint;
+    const last = launchState.last;
+    ctx.fillText(clip(ctx, last ? `✓ Launched “${last.title}” · ${Math.round((performance.now() - last.at) / 1000)}s ago` : 'Starts a demo session on the tracked planet.', W - 60), 30, 366);
+    scanlines(ctx, W, H);
+    launch.texture.needsUpdate = true;
+  }
+
+  // Sessions: waiting first, so the screens nearest the centre hold what needs you.
+  function setSessions(next, nameOf) {
+    sessions = next;
+    taskName = nameOf;
     const order = { waiting: 0, failed: 1, working: 2, done: 3 };
-    const sorted = [...sessions].sort((a, b) => order[a.state] - order[b.state] || a.started - b.started);
-    // Centre-out seat order: the middle screen first, then alternating either side.
-    const seats = [3, 2, 4, 1, 5, 0, 6];
+    const sorted = [...next].sort((a, b) => order[a.state] - order[b.state] || a.started - b.started);
     const overflow = Math.max(0, sorted.length - SLOTS);
     for (const screen of screens) { screen.session = null; screen.overflow = 0; }
     sorted.slice(0, overflow ? SLOTS - 1 : SLOTS).forEach((session, i) => {
-      const screen = screens[seats[i]];
-      const minutes = Math.max(0, Math.round((Date.now() - session.started) / 60000));
-      screen.session = { ...session, taskName: taskName(session.taskId), elapsed: minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m` };
+      const screen = screens[i];
+      screen.session = { ...session, taskName: taskName(session.taskId), elapsed: elapsedText(session.started) };
       const key = `${session.id}:${session.state}`;
       if (screen.key !== key) { screen.key = key; screen.log = demoLog(session); }
     });
-    if (overflow) screens[seats[SLOTS - 1]].overflow = overflow + 1;
+    if (overflow) screens[SLOTS - 1].overflow = overflow + 1;
     for (const screen of screens) if (!screen.session) screen.key = '';
   }
 
+  // The tracking camera swings slowly round the planet on its lit side and eases between targets.
+  const aim = new THREE.Vector3();
+  const info = { radius: 0.5 };
+  const toCore = new THREE.Vector3();
+  const wanted = new THREE.Vector3();
+  let snap = true;
+  function track(delta, time) {
+    if (!targetId || !anchorOf(targetId, aim, info)) return;
+    toCore.copy(centre).sub(aim).setY(0);
+    if (toCore.lengthSq() < 1e-6) toCore.set(0, 0, 1);
+    toCore.normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, 0.6 + Math.sin(time * 0.12) * 0.45);
+    wanted.copy(toCore).multiplyScalar(Math.cos(0.35)).setY(Math.sin(0.35)).multiplyScalar(info.radius * 4 + 0.9).add(aim);
+    const k = snap ? 1 : 1 - Math.exp(-delta * 2.5);
+    tracker.position.lerp(wanted, k);
+    trackerAim.lerp(aim, snap ? 1 : 1 - Math.exp(-delta * 4));
+    tracker.lookAt(trackerAim);
+    snap = false;
+  }
+
   let redraw = 0;
+  let clock = 0;
   function update(delta, time) {
     if (!room.visible) return;
+    clock = time;
     pose(delta);
+    chooseDefault();
+    track(delta, time);
     for (const screen of screens) {
       const state = screen.session?.state;
-      screen.spill.material.opacity = state ? 0.16 : 0.03;
+      screen.spill.material.opacity = state ? 0.14 : 0.04;
       screen.spill.material.color.set(state ? STATE[state].colour : '#79bfff');
       // Working sessions keep writing: a new tool call now and then.
       if (state === 'working') {
@@ -305,18 +634,74 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture 
         }
       }
     }
-    // Screens redraw a few times a second: enough for the spinner, cheap on the GPU.
+    planetScreen.spill.material.opacity = 0.1;
+    launch.spill.material.opacity = 0.08;
+    launchState.flash -= delta;
+    for (const { lamp, phase, blink } of indicators) lamp.material.opacity = blink ? (Math.sin(time * 2.2 + phase) > 0 ? 1 : 0.15) : 0.9;
+    // Canvases redraw a few times a second: enough for the spinner, cheap on the GPU.
     redraw -= delta;
-    if (redraw <= 0) { redraw = 0.12; for (const screen of screens) drawScreen(screen, time); }
+    if (redraw <= 0) {
+      redraw = 0.12;
+      for (const screen of screens) drawScreen(screen, time);
+      drawHud(time);
+      drawLaunch(time);
+    }
+  }
+  // Draws the planet feed. The screen it lands on is hidden for that pass.
+  let odd = false;
+  function render(renderer) {
+    if (!room.visible || !targetId) return;
+    odd = !odd;
+    if (!odd) return;
+    planetScreen.glass.visible = false;
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(feed);
+    renderer.render(scene, tracker);
+    renderer.setRenderTarget(previous);
+    planetScreen.glass.visible = true;
+  }
+
+  function setLights(mode) {
+    const off = mode === 'off';
+    led.visible = ledSoft.visible = !off;
+    glow.visible = !off;
+    const colour = LIGHTS[mode] ?? LIGHTS.amber;
+    led.color.set(colour); ledSoft.color.set(colour); glow.color.set(colour);
   }
 
   const raycaster = new THREE.Raycaster();
+  const pickable = [...screens.map(screen => screen.glass), planetScreen.glass, launch.glass];
+  function hit(pointer) {
+    raycaster.setFromCamera(pointer, camera);
+    const found = raycaster.intersectObjects(pickable, false)[0];
+    if (!found) return null;
+    const action = found.object.userData.action;
+    const [u, v] = [found.uv.x, 1 - found.uv.y];
+    if (action.type === 'session') return screens[action.slot].session ? { type: 'session', session: screens[action.slot].session } : null;
+    if (action.type === 'planet') {
+      if (list().length > 1 && u < 0.14) return { type: 'step', direction: -1 };
+      if (list().length > 1 && u > 0.86) return { type: 'step', direction: 1 };
+      return targetId ? { type: 'focus', taskId: targetId } : null;
+    }
+    const y = v * LAUNCH.tex[1];
+    if (y > 140 && y < 186) return { type: 'repo' };
+    if (y > 186 && y < 232) return { type: 'prompt' };
+    if (y > 250 && y < 340 && targetId) return { type: 'launch' };
+    return null;
+  }
+
   const savedFov = camera.fov;
   return {
-    place, update, drag, setSessions,
+    place, update, render, drag, setSessions, setLights,
     get visible() { return room.visible; },
     show(value) {
-      if (value) { place(); look.yaw = look.yawTo = 0; look.pitch = look.pitchTo = REST_AIM - baseTilt(); for (const screen of screens) drawScreen(screen, 0); }
+      if (value) {
+        place();
+        look.yaw = look.yawTo = 0; look.pitch = look.pitchTo = REST_PITCH;
+        chooseDefault(); snap = true; track(0, 0);
+        for (const screen of screens) drawScreen(screen, 0);
+        drawHud(0); drawLaunch(0);
+      }
       camera.fov = value ? FOV : savedFov;
       camera.updateProjectionMatrix();
       room.visible = value;
@@ -327,10 +712,25 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture 
       return out.copy(EYE).multiplyScalar(S).add(new THREE.Vector3(0, 0.6, 9)).applyMatrix4(room.matrixWorld);
     },
     eye(out) { place(); return out.copy(EYE).multiplyScalar(S).applyMatrix4(room.matrixWorld); },
-    pick(pointer) {
-      raycaster.setFromCamera(pointer, camera);
-      const slot = raycaster.intersectObjects(screens.map(screen => screen.glass), false)[0]?.object.userData.slot;
-      return slot === undefined ? null : screens[slot].session;
+    // True when the pointer is over something that reacts to a click.
+    pick(pointer) { return Boolean(hit(pointer)); },
+    // Runs a click. Returns the task to show when the click leaves the room for a planet.
+    click(pointer) {
+      const action = hit(pointer);
+      if (!action) return null;
+      if (action.type === 'session') return action.session.taskId;
+      if (action.type === 'focus') return action.taskId;
+      if (action.type === 'step') { step(action.direction); drawHud(clock); }
+      if (action.type === 'repo') launchState.repo = (launchState.repo + 1) % REPOS.length;
+      if (action.type === 'prompt') launchState.prompt = (launchState.prompt + 1) % PROMPTS.length;
+      if (action.type === 'launch') {
+        const title = PROMPTS[launchState.prompt];
+        onLaunch({ taskId: targetId, title, repo: REPOS[launchState.repo] });
+        launchState.last = { title, at: performance.now() };
+        launchState.flash = 0.35;
+      }
+      drawLaunch(clock);
+      return null;
     },
   };
 }

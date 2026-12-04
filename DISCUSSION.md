@@ -315,13 +315,14 @@ Corrected on 2026-12-04: the control room is a first-person room, not a list pan
 
 - A new **Agents** tab in the top navigation opens the control room. The tab is next to **Overview**, **Tasks**, and **Notes**.
 - The control room is a small module beside the station, on the side that faces the system. It is not the station cabin from `feat/station-view`. That cabin does not have the right mood.
-- The camera flies to the module, the view dips to dark, and you stand inside. Drag to look around. Press Esc or select another tab to leave.
-- The mood is mission control and retro terminals: a dark room, a wide window onto the real system, and a curved desk of chunky CRT terminals below it.
-- Each session has its own terminal. A terminal shows the state, the title, the task, the repository, the elapsed time, and the last lines of the transcript. The text looks like the Claude Code CLI: `>` for the prompt, `⏺` for tool calls, `⎿` for results, and the spinner while working.
-- A band in the state's colour runs along the top of each terminal, so you can read the state from across the room.
-- Waiting sessions get the centre terminals. Past seven sessions, the last terminal shows how many more there are.
-- Select a terminal to leave the room and select that session's planet.
-- In phase 3, the room also has **Launch**.
+- The camera flies to the module, the view dips to dark, and you sit inside. Drag to look around. Press Esc or select another tab to leave.
+- Revised on 2026-12-04 after review: the room is a cockpit. A faceted canopy wraps the front and climbs to the ceiling, so the system fills most of the view. The struts run from the sill up to the ceiling edge.
+- The mood is mission control with cockpit details: a carbon dash with an ambient strip, an overhead switch panel with blinking lights, a centre tunnel with levers, side consoles, handrails, cable bundles, and a floor grating. References: the Orion and Crew Dragon glass cockpits (large central screens, few physical switches), airliner overhead panels, and supercar carbon centre tunnels.
+- The terminals are slim, bright panels. The text uses the Claude Code CLI type and colours: `>` for the prompt, `⏺` for tool calls, `⎿` for results, and the spinner while working.
+- Status terminals: six on the dash, one session on each. A terminal shows the state, the title, the task, the repository, the elapsed time, and the last lines of the transcript. A band in the state's colour runs along the top. Waiting sessions get the terminals nearest the centre. Past six sessions, the last terminal shows how many more there are. Select a status terminal to leave the room and select that session's planet.
+- Planet screen: the large centre screen. A camera tracks one planet and shows it live, with the sessions on that planet. The arrows step through the planets. Select the planet to leave the room and fly to it.
+- Launch terminal: below the planet screen. It launches an agent on the tracked planet, with a repository and a prompt. In phase 1 it adds a demo session. In phase 3 it starts a real Claude Code session.
+- The **Control room lights** setting sets the colour of the ambient strips: amber (the default), blue, or off.
 - The Agents setting has two forms: **Control room** (the default) and **Glass panel**, a list at the station.
 
 ### Settings
@@ -331,6 +332,7 @@ A new **Agents** tab in settings holds:
 - The maximum number of craft on one planet.
 - The style of each state.
 - What the **Agents** tab opens: the control room or the glass panel.
+- The colour of the control room lights.
 - **Demo agents**: add a fake craft to a planet, set its state, and remove it. Use these controls to review each state in phase 1.
 
 ### Constraints on other work

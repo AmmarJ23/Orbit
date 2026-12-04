@@ -240,6 +240,15 @@ pub enum AgentRoom {
     Room,
     Panel,
 }
+// The control room's ambient strips: the CLI's amber, the app's blue, or off.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentRoomLights {
+    #[default]
+    Amber,
+    Blue,
+    Off,
+}
 const fn on() -> bool {
     true
 }
@@ -296,6 +305,7 @@ pub struct Preferences {
     pub agent_done: AgentDone,
     pub agent_failed: AgentFailed,
     pub agent_room: AgentRoom,
+    pub agent_room_lights: AgentRoomLights,
 }
 // What a stored document may hold, including fields from older versions.
 #[derive(Deserialize)]
@@ -353,6 +363,8 @@ struct StoredPreferences {
     agent_failed: AgentFailed,
     #[serde(default)]
     agent_room: AgentRoom,
+    #[serde(default)]
+    agent_room_lights: AgentRoomLights,
 }
 impl From<StoredPreferences> for Preferences {
     fn from(stored: StoredPreferences) -> Self {
@@ -387,6 +399,7 @@ impl From<StoredPreferences> for Preferences {
             agent_done: stored.agent_done,
             agent_failed: stored.agent_failed,
             agent_room: stored.agent_room,
+            agent_room_lights: stored.agent_room_lights,
         }
     }
 }
@@ -422,6 +435,7 @@ impl Default for Preferences {
             agent_done: AgentDone::Trace,
             agent_failed: AgentFailed::Storm,
             agent_room: AgentRoom::Room,
+            agent_room_lights: AgentRoomLights::Amber,
         }
     }
 }

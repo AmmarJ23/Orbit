@@ -440,12 +440,16 @@ const agents = createAgents({ scene, camera, station, stationMaterial, panelMate
 let hoveredAgent = null;
 let beaconHover = false;
 // The control room: a module beside the station that you stand in, one terminal per session.
-const controlRoom = createControlRoom({ scene, camera, station, centre: systemCentres.active, glowTexture: radialSprite('rgba(255,255,255,1)', 'rgba(255,255,255,0)') });
+const controlRoom = createControlRoom({
+  scene, camera, station, centre: systemCentres.active, glowTexture: radialSprite('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), anchorOf: taskAnchor,
+  // The planets the planet screen can track: active tasks that have a planet in the system.
+  targets: () => latestTasks.filter(task => taskPlanets.get(task.id)?.visible && taskPlanets.get(task.id).userData.status !== 'completed').map(task => ({ id: task.id, title: task.title })),
+  onLaunch: launch => agentsView.launch(launch),
+});
 let agentRoom = 'room';
 let inRoom = false;
 const roomVeil = Object.assign(document.createElement('div'), { className: 'room-veil' });
-const roomHint = Object.assign(document.createElement('p'), { className: 'room-hint', textContent: 'Drag to look around · Click a screen to show its planet · Esc to leave' });
-document.body.append(roomVeil, roomHint);
+document.body.append(roomVeil);
 const taskTitle = id => latestTasks.find(task => task.id === id)?.title ?? null;
 let hoveredProbe = null;
 let hoveredNote = null; // A note hovered in the planet callout.
@@ -692,9 +696,9 @@ canvas.addEventListener('pointerup', e => {
   if (!down || travel.active || Math.hypot(e.clientX-down.x,e.clientY-down.y)>5) return;
   if (inRoom) {
     pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
-    const session = controlRoom.pick(pointer);
+    const focus = controlRoom.click(pointer);
     down = null;
-    if (session?.taskId && taskPlanets.has(session.taskId)) { setView('overview'); pendingFocus = session.taskId; }
+    if (focus && taskPlanets.has(focus)) { setView('overview'); pendingFocus = focus; }
     return;
   }
   pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
@@ -1161,6 +1165,7 @@ function animate(now) {
   updateArrivalTags();
   updateLabels();
   updateOverlays(now);
+  controlRoom.render(renderer);
   renderer.render(scene,camera);
   completionSystem.render(renderer.getPixelRatio());
   frames++;
@@ -1334,6 +1339,7 @@ function applySnapshot(snapshot, { settle, animate }) {
   agents.setStyles({ working: preferences.agentWorking, waiting: preferences.agentWaiting, done: preferences.agentDone, failed: preferences.agentFailed });
   agents.setCap(preferences.agentCap ?? 3);
   agentRoom = preferences.agentRoom === 'panel' ? 'panel' : 'room';
+  controlRoom.setLights(preferences.agentRoomLights ?? 'amber');
   agentsView.render(snapshot);
   agents.apply(agentsView.sessions, { settle });
   controlRoom.setSessions(agentsView.sessions, taskTitle);
