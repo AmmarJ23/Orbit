@@ -249,6 +249,24 @@ pub enum AgentRoomLights {
     Blue,
     Off,
 }
+// How much of a real session's transcript Orbit keeps (desktop/src-tauri/src/agents.rs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentDetail {
+    #[default]
+    Full,
+    Tools,
+    Off,
+}
+const fn thirty() -> u32 {
+    30
+}
+const fn two_hours() -> u32 {
+    120
+}
+const fn ten() -> u32 {
+    10
+}
 const fn on() -> bool {
     true
 }
@@ -306,6 +324,12 @@ pub struct Preferences {
     pub agent_failed: AgentFailed,
     pub agent_room: AgentRoom,
     pub agent_room_lights: AgentRoomLights,
+    // Real sessions: transcript detail, lifetimes in minutes, and folders Orbit leaves out.
+    pub agent_detail: AgentDetail,
+    pub agent_done_minutes: u32,
+    pub agent_gone_minutes: u32,
+    pub agent_silence_minutes: u32,
+    pub agent_ignored: Vec<String>,
 }
 // What a stored document may hold, including fields from older versions.
 #[derive(Deserialize)]
@@ -365,6 +389,16 @@ struct StoredPreferences {
     agent_room: AgentRoom,
     #[serde(default)]
     agent_room_lights: AgentRoomLights,
+    #[serde(default)]
+    agent_detail: AgentDetail,
+    #[serde(default = "thirty")]
+    agent_done_minutes: u32,
+    #[serde(default = "two_hours")]
+    agent_gone_minutes: u32,
+    #[serde(default = "ten")]
+    agent_silence_minutes: u32,
+    #[serde(default)]
+    agent_ignored: Vec<String>,
 }
 impl From<StoredPreferences> for Preferences {
     fn from(stored: StoredPreferences) -> Self {
@@ -400,6 +434,11 @@ impl From<StoredPreferences> for Preferences {
             agent_failed: stored.agent_failed,
             agent_room: stored.agent_room,
             agent_room_lights: stored.agent_room_lights,
+            agent_detail: stored.agent_detail,
+            agent_done_minutes: stored.agent_done_minutes,
+            agent_gone_minutes: stored.agent_gone_minutes,
+            agent_silence_minutes: stored.agent_silence_minutes,
+            agent_ignored: stored.agent_ignored,
         }
     }
 }
@@ -436,6 +475,11 @@ impl Default for Preferences {
             agent_failed: AgentFailed::Storm,
             agent_room: AgentRoom::Room,
             agent_room_lights: AgentRoomLights::Amber,
+            agent_detail: AgentDetail::Full,
+            agent_done_minutes: 30,
+            agent_gone_minutes: 120,
+            agent_silence_minutes: 10,
+            agent_ignored: Vec::new(),
         }
     }
 }
@@ -446,6 +490,11 @@ impl Preferences {
             || ![0, 30, 60].contains(&self.frame_limit)
             || ![1., 1.5, 2.].contains(&self.resolution)
             || !(1..=8).contains(&self.agent_cap)
+            || !(1..=1440).contains(&self.agent_done_minutes)
+            || !(10..=10080).contains(&self.agent_gone_minutes)
+            || !(1..=240).contains(&self.agent_silence_minutes)
+            || self.agent_ignored.len() > 50
+            || self.agent_ignored.iter().any(|path| path.len() > 1024)
         {
             return Err("Invalid motion or quality setting.".into());
         }

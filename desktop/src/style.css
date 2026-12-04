@@ -445,3 +445,12 @@ body.panel-open:not(.agents-open) .agent-counts{visibility:hidden}
 .room-veil{position:fixed;inset:0;background:#05080f;opacity:0;pointer-events:none;transition:opacity .3s;z-index:7}
 .room-veil.dark{opacity:1}
 body.in-room :is(.planet-labels,.ring-labels,.arrival-tags,.agent-counts,#agent-tag,#station-label,#probe-tag){visibility:hidden}
+
+/* Agents settings: Claude Code connection, ignored folders and the settings.json change. */
+#agent-ignored{width:100%;box-sizing:border-box;resize:vertical;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0b1220;color:var(--text);border:1px solid var(--border);border-radius:7px;padding:6px 8px;margin-top:4px}
+.agent-error{color:var(--danger)}
+#claude-code-connect{margin:4px 0 8px}
+.settings-change{max-height:46vh;overflow:auto;margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:8px;background:#0b1220;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;color:var(--muted)}
+.agent-row .agent-actions{display:flex;gap:6px;align-items:center}
+.agent-row .agent-actions select{max-width:160px}
+.agent-row .demo-mark{color:var(--muted);font-size:11px;border:1px solid var(--border);border-radius:5px;padding:0 4px;margin-left:6px;font-weight:400}

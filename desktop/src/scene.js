@@ -445,6 +445,11 @@ const controlRoom = createControlRoom({
   // The planets the planet screen can track: active tasks that have a planet in the system.
   targets: () => latestTasks.filter(task => taskPlanets.get(task.id)?.visible && taskPlanets.get(task.id).userData.status !== 'completed').map(task => ({ id: task.id, title: task.title })),
   onLaunch: launch => agentsView.launch(launch),
+  onAck: id => agentsView.ack(id),
+  onAssign: (id, taskId) => agentsView.assign(id, taskId),
+  transcript: id => agentsView.transcript(id),
+  // The live app tracks real sessions; its launch panel waits for phase 3.
+  live: !DEMO && desktop,
 });
 let agentRoom = 'room';
 let inRoom = false;

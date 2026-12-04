@@ -115,8 +115,11 @@ export function createAgents({ scene, camera, station, stationMaterial, panelMat
 
   // Sessions arrive as a full list; the cap decides how many crafts a planet shows.
   function apply(sessions, { settle = false } = {}) {
-    const linked = sessions.filter(session => session.taskId);
-    unlinked = sessions.filter(session => !session.taskId);
+    // A session whose task has no planet (a completed task outside the completed system, say)
+    // waits at the station beacon with the sessions that have no task.
+    const placed = session => session.taskId && anchorOf(session.taskId, anchor, info) != null;
+    const linked = sessions.filter(placed);
+    unlinked = sessions.filter(session => !placed(session));
     const lanes = new Map();
     const shown = new Set();
     for (const session of linked) {

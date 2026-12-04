@@ -11,7 +11,15 @@
   <!-- demo:end -->
   <!-- live:start -->
   <button type="button" id="new-task" class="primary" disabled title="Tasks come from Redmine and ClickUp">+ New task</button>
-  <!-- live:end -->
+  <dialog id="claude-code-dialog" class="glass modal" aria-labelledby="claude-code-title">
+  <form id="claude-code-form">
+    <h2 id="claude-code-title">Connect Claude Code</h2>
+    <p class="note" id="claude-code-summary"></p>
+    <pre id="claude-code-change" class="settings-change"></pre>
+    <div class="form-actions"><button type="button" id="claude-code-cancel">Cancel</button><button type="submit" id="claude-code-confirm" class="primary">Connect</button></div>
+  </form>
+</dialog>
+<!-- live:end -->
 </header>
 <section class="intro"><p class="eyebrow">A LITTLE SPACE TO THINK</p><h1 id="system-title">Your active system</h1><p id="system-counts" role="status">—</p></section>
 <p class="scene-hint">Drag to rotate · Scroll to zoom · Click a planet</p>
@@ -188,8 +196,21 @@
     <label for="agent-room-lights">Control room lights<select id="agent-room-lights"><option value="amber">Amber</option><option value="blue">Blue</option><option value="off">Off</option></select></label>
     <div class="pair"><label for="agent-style-working">Working<select id="agent-style-working"></select></label><label for="agent-style-waiting">Waiting on you<select id="agent-style-waiting"></select></label></div>
     <div class="pair"><label for="agent-style-done">Done<select id="agent-style-done"></select></label><label for="agent-style-failed">Failed<select id="agent-style-failed"></select></label></div>
+    <div id="claude-code-settings" hidden>
+      <h3 class="settings-sub">Claude Code</h3>
+      <p class="note" id="claude-code-status" role="status">Not connected.</p>
+      <p class="note agent-error" id="claude-code-error" role="alert" hidden></p>
+      <button type="button" id="claude-code-connect" class="primary">Connect Claude Code</button>
+      <label for="agent-detail">Transcript detail<select id="agent-detail" aria-describedby="agent-detail-note"><option value="full">Full</option><option value="tools">Tools only</option><option value="off">Off</option></select></label>
+      <p class="note" id="agent-detail-note">Full keeps prompts, tool calls and the final reply. Tools only drops your prompts and Claude's replies. Off keeps no transcript.</p>
+      <div class="pair"><label for="agent-done-minutes">Done stays (min)<input id="agent-done-minutes" type="number" min="1" max="1440" step="1" value="30"></label><label for="agent-gone-minutes">Remove quiet after (min)<input id="agent-gone-minutes" type="number" min="10" max="10080" step="10" value="120"></label></div>
+      <label for="agent-silence-minutes">Quiet working session is done after (min)<input id="agent-silence-minutes" type="number" min="1" max="240" step="1" value="10"></label>
+      <label for="agent-ignored">Ignored folders<textarea id="agent-ignored" rows="3" spellcheck="false" placeholder="~/Documents/scratch" aria-describedby="agent-ignored-note"></textarea></label>
+      <p class="note" id="agent-ignored-note">One folder per line. Orbit leaves out sessions that run inside these folders.</p>
+    </div>
     <h3 class="settings-sub">Demo agents</h3>
-    <p class="note">Fake sessions for checking the visuals. They stay on this computer until you remove them.</p>
+    <label class="check"><input id="show-demo-agents" type="checkbox"> Show demo agents</label>
+    <p class="note">Fake sessions for checking the visuals, marked "demo". They stay on this computer until you remove them.</p>
     <div class="demo-agent-add"><select id="demo-agent-task" aria-label="Task"></select><select id="demo-agent-state" aria-label="State"></select><button type="button" id="demo-agent-add" class="primary">Add</button></div>
     <ul id="demo-agents" class="demo-agents" aria-label="Demo sessions"></ul>
     <button type="button" id="demo-agents-clear" class="quiet" hidden>Remove all</button>
@@ -301,7 +322,7 @@
 <section id="agents-view" class="glass agents-view" aria-labelledby="agents-title" hidden>
   <div class="tasks-head"><div><h2 id="agents-title">Control room</h2><p id="agents-summary" class="note" role="status"></p></div></div>
   <ul id="agents-list" class="agents-list" aria-label="Agent sessions"></ul>
-  <p id="agents-empty" class="task-empty">No agent sessions yet. Add demo sessions in Settings → Agents.</p>
+  <p id="agents-empty" class="task-empty">No agent sessions yet. Connect Claude Code or add demo sessions in Settings → Agents.</p>
 </section>
 
 <div id="task-menu" class="glass task-menu" role="menu" hidden><button type="button" role="menuitem" data-action="orbit">Enter orbit</button><button type="button" role="menuitem" data-action="complete">Complete</button><button type="button" role="menuitem" data-action="reopen">Reopen · Not started</button><button type="button" role="menuitem" data-action="resume">Reopen · In progress</button><button type="button" role="menuitem" data-action="open">Open task ↗</button><button type="button" role="menuitem" data-action="hide">Hide from scene</button></div>

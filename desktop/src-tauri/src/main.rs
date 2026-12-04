@@ -9,6 +9,8 @@ use tauri::{
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 #[cfg(not(feature = "demo"))]
+mod agents;
+#[cfg(not(feature = "demo"))]
 mod clickup;
 #[cfg(not(feature = "demo"))]
 mod commands;
@@ -174,7 +176,14 @@ fn main() {
         commands::save_note,
         commands::set_note_pinned,
         commands::set_note_links,
-        commands::delete_note
+        commands::delete_note,
+        commands::agents_status,
+        commands::agents_preview,
+        commands::agents_connect,
+        commands::agents_disconnect,
+        commands::agents_ack,
+        commands::agents_assign,
+        commands::agents_transcript
     ]);
     builder
         .setup(|app| {
@@ -219,6 +228,25 @@ fn main() {
                 if let Ok(service) = &live {
                     service.start();
                 }
+                // Real Claude Code sessions read from the hook inbox (agents.rs).
+                let handle = app.handle().clone();
+                let tracking = live.clone().and_then(|service| {
+                    let directory = app
+                        .path()
+                        .app_data_dir()
+                        .map_err(|_| "Could not locate Orbit's application data directory.")?;
+                    agents::Agents::open(
+                        &directory,
+                        service,
+                        std::sync::Arc::new(move |sessions| {
+                            let _ = handle.emit_to("main", "orbit://agents", sessions);
+                        }),
+                    )
+                });
+                if let Ok(tracking) = &tracking {
+                    tracking.start();
+                }
+                app.manage(commands::AgentsState(tracking));
                 app.manage(commands::LiveState(live));
             }
             let show =
@@ -340,6 +368,10 @@ fn main() {
                 #[cfg(not(feature = "demo"))]
                 if let Ok(service) = &app.state::<commands::LiveState>().0 {
                     service.stop();
+                }
+                #[cfg(not(feature = "demo"))]
+                if let Ok(tracking) = &app.state::<commands::AgentsState>().0 {
+                    tracking.stop();
                 }
                 #[cfg(not(feature = "demo"))]
                 vpn::stop_started();

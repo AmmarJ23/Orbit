@@ -1,10 +1,16 @@
-// The Agents control room and the Agents settings tab. Phase 1 runs on fake sessions only: the
-// Demo agents controls add, change and remove them, and they stay on this machine (localStorage).
-// Real sessions from Claude Code hooks replace this store in phase 2. See DISCUSSION.md, "Agents".
+// The Agents glass panel and the Agents settings tab. Sessions come from two places:
+// - Real Claude Code sessions (live app only). Hooks feed them to the native side
+//   (src-tauri/src/agents.rs), which sends the list as `orbit://agents`.
+// - Demo sessions: fake ones you add in settings, kept on this machine (localStorage), marked "demo".
+// See DISCUSSION.md, "Agents" and "Phase 2: tracking".
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { AGENT_STATES, agentStyleOptions } from './agents.js';
 
 const $ = id => document.getElementById(id);
 const STORE = 'orbit.demoAgents';
+const SHOW_DEMO = 'orbit.showDemoAgents';
+const LIVE = import.meta.env.VITE_ORBIT_DEMO !== 'true' && isTauri();
 export const stateNames = { working: 'Working', waiting: 'Waiting on you', done: 'Done', failed: 'Failed' };
 const sampleTitles = ['Investigate the timeout', 'Draft a fix', 'Write the migration', 'Review the diff', 'Plan the rollout', 'Trace the sync bug'];
 const sampleRepos = ['mypatil-web', 'orbit', 'gates-tradie-online', 'mypatil-api'];
@@ -14,19 +20,45 @@ function load() {
 }
 
 export function createAgentsView({ onSessions, onPreferences, focusTask, setView }) {
-  let sessions = load();
+  let demo = load();
+  let real = [];
+  let connected = false;
+  let sessions = [];
   let tasks = [];
   let open = false;
   let highlighted = null;
-  const save = () => {
-    try { localStorage.setItem(STORE, JSON.stringify(sessions)); } catch {}
-    onSessions(sessions);
-    draw();
+  // Demo agents show until you connect Claude Code, unless you set the switch yourself.
+  const showDemo = () => {
+    const chosen = localStorage.getItem(SHOW_DEMO);
+    return chosen === null ? !LIVE || !connected : chosen === 'true';
   };
-  const taskName = id => tasks.find(task => task.id === id)?.title ?? null;
+  const taskOf = id => tasks.find(task => task.id === id) ?? null;
+  const taskName = id => taskOf(id)?.title ?? null;
   const elapsed = started => {
     const minutes = Math.max(0, Math.round((Date.now() - started) / 60000));
     return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  };
+
+  // One list for the scene and the room. A session on a hidden task, or on a task Orbit no longer
+  // has, waits at the station beacon with the task's ID as its label.
+  function rebuild() {
+    const placed = real.map(session => {
+      const task = taskOf(session.taskId);
+      if (!session.taskId || (task && !task.hidden)) return { ...session, assignedId: session.taskId };
+      const label = task ? `${task.source === 'ClickUp' ? 'CU-' : '#'}${task.externalId} · hidden` : 'Task not in Orbit';
+      return { ...session, assignedId: session.taskId, taskId: null, taskLabel: label };
+    });
+    sessions = [...placed, ...(showDemo() ? demo.map(session => ({ ...session, demo: true, assignedId: session.taskId })) : [])];
+    draw();
+  }
+  // A change in the sessions themselves: the scene and the room hear about it.
+  function combine() {
+    rebuild();
+    onSessions(sessions);
+  }
+  const saveDemo = () => {
+    try { localStorage.setItem(STORE, JSON.stringify(demo)); } catch {}
+    combine();
   };
   const stateSelect = (value, label) => {
     const select = document.createElement('select');
@@ -34,13 +66,30 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
     for (const state of AGENT_STATES) select.add(new Option(stateNames[state], state, false, state === value));
     return select;
   };
+  const taskChoices = (select, chosen) => {
+    select.add(new Option('No task', ''));
+    for (const task of tasks.filter(task => !task.hidden && task.state !== 'completed')) select.add(new Option(task.title, task.id, false, task.id === chosen));
+    if (chosen && ![...select.options].some(option => option.value === chosen)) select.add(new Option(taskName(chosen) ?? chosen, chosen, false, true));
+  };
 
-  // Control room: one row per session, waiting sessions first.
+  // ACK: a done or failed session leaves. Assign: a session's repository and branch go to a task.
+  async function ack(id) {
+    if (demo.some(session => session.id === id)) { demo = demo.filter(session => session.id !== id); saveDemo(); return; }
+    if (LIVE) { real = await invoke('agents_ack', { id }).catch(() => real); combine(); }
+  }
+  async function assign(id, taskId) {
+    const fake = demo.find(session => session.id === id);
+    if (fake) { fake.taskId = taskId; saveDemo(); return; }
+    if (LIVE) { real = await invoke('agents_assign', { id, taskId }).catch(() => real); combine(); }
+  }
+
+  // Glass panel: one row per session, waiting sessions first.
   function drawRoom() {
     const list = $('agents-list');
     list.replaceChildren();
     const order = { waiting: 0, failed: 1, working: 2, done: 3 };
-    const sorted = [...sessions].sort((a, b) => order[a.state] - order[b.state] || b.started - a.started);
+    const recent = session => session.updated ?? session.started;
+    const sorted = [...sessions].sort((a, b) => order[a.state] - order[b.state] || recent(b) - recent(a));
     $('agents-empty').hidden = sessions.length > 0;
     const counts = AGENT_STATES.map(state => [state, sessions.filter(session => session.state === state).length]).filter(([, n]) => n);
     $('agents-summary').textContent = counts.length ? counts.map(([state, n]) => `${n} ${stateNames[state].toLowerCase()}`).join(' · ') : 'No sessions';
@@ -57,18 +106,38 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       main.className = 'agent-main';
       const title = document.createElement('strong');
       title.textContent = session.title;
+      if (session.demo) title.append(Object.assign(document.createElement('span'), { className: 'demo-mark', textContent: 'demo' }));
       const meta = document.createElement('small');
-      meta.textContent = [taskName(session.taskId) ?? 'No task', session.repo, elapsed(session.started)].join(' · ');
+      const where = session.branch ? `${session.repo} ⎇ ${session.branch}` : session.repo;
+      meta.textContent = [session.taskLabel ?? taskName(session.taskId) ?? 'No task', where, elapsed(session.started)].join(' · ');
+      const last = session.lines?.at(-1);
+      if (last) meta.title = last.text;
       main.append(title, meta);
-      row.append(state, main);
+      const actions = document.createElement('div');
+      actions.className = 'agent-actions';
+      const pick = document.createElement('select');
+      pick.setAttribute('aria-label', `Task for ${session.title}`);
+      taskChoices(pick, session.assignedId);
+      pick.onchange = () => assign(session.id, pick.value || null);
+      actions.append(pick);
       if (session.taskId && taskName(session.taskId)) {
         const show = document.createElement('button');
         show.type = 'button';
         show.className = 'quiet';
         show.textContent = 'Show planet';
         show.onclick = () => { setView('overview'); focusTask(session.taskId); };
-        row.append(show);
+        actions.append(show);
       }
+      if (session.state === 'done' || session.state === 'failed') {
+        const dismiss = document.createElement('button');
+        dismiss.type = 'button';
+        dismiss.className = 'quiet';
+        dismiss.textContent = 'ACK';
+        dismiss.title = 'Dismiss this session';
+        dismiss.onclick = () => ack(session.id);
+        actions.append(dismiss);
+      }
+      row.append(state, main, actions);
       list.append(row);
     }
   }
@@ -80,41 +149,44 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
     pick.replaceChildren(new Option('No task', ''));
     for (const task of tasks.filter(task => !task.hidden && task.state !== 'completed')) pick.add(new Option(task.title, task.id));
     if ([...pick.options].some(option => option.value === chosen)) pick.value = chosen;
+    $('show-demo-agents').checked = showDemo();
     const list = $('demo-agents');
     list.replaceChildren();
-    for (const session of sessions) {
+    for (const session of demo) {
       const row = document.createElement('li');
       const name = document.createElement('span');
       name.textContent = taskName(session.taskId) ?? 'No task';
       name.title = session.title;
       const select = stateSelect(session.state, `State of ${session.title}`);
-      select.onchange = () => { session.state = select.value; save(); };
+      select.onchange = () => { session.state = select.value; session.updated = Date.now(); saveDemo(); };
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'quiet';
       remove.textContent = 'Remove';
-      remove.onclick = () => { sessions = sessions.filter(item => item !== session); save(); };
+      remove.onclick = () => { demo = demo.filter(item => item !== session); saveDemo(); };
       row.append(name, select, remove);
       list.append(row);
     }
-    $('demo-agents-clear').hidden = sessions.length === 0;
+    $('demo-agents-clear').hidden = demo.length === 0;
   }
   function draw() { drawRoom(); drawDemo(); }
 
   $('demo-agent-add').onclick = () => {
-    const n = sessions.length;
-    sessions.push({
+    const n = demo.length;
+    demo.push({
       id: `demo-agent-${Date.now().toString(36)}`, taskId: $('demo-agent-task').value || null, state: $('demo-agent-state').value,
       title: sampleTitles[n % sampleTitles.length], repo: sampleRepos[n % sampleRepos.length], started: Date.now() - (5 + n * 7) * 60000,
     });
-    save();
+    if (!showDemo()) localStorage.setItem(SHOW_DEMO, 'true');
+    saveDemo();
   };
-  // The control room's launch terminal. Phase 1 adds a demo session; phase 3 starts a real one.
+  // The control room's launch panel. In demo builds it adds a demo session; phase 3 starts real ones.
   function launch({ taskId, title, repo }) {
-    sessions.push({ id: `demo-agent-${Date.now().toString(36)}`, taskId, state: 'working', title, repo, started: Date.now() });
-    save();
+    demo.push({ id: `demo-agent-${Date.now().toString(36)}`, taskId, state: 'working', title, repo, started: Date.now() });
+    saveDemo();
   }
-  $('demo-agents-clear').onclick = () => { sessions = []; save(); };
+  $('demo-agents-clear').onclick = () => { demo = []; saveDemo(); };
+  $('show-demo-agents').onchange = event => { localStorage.setItem(SHOW_DEMO, String(event.target.checked)); combine(); };
   for (const state of AGENT_STATES) $('demo-agent-state').add(new Option(stateNames[state], state));
 
   // Style settings: one select per state, built from the options the scene knows.
@@ -126,10 +198,64 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
   $('agent-cap').onchange = event => onPreferences({ agentCap: Math.min(8, Math.max(1, Number(event.target.value) || 3)) });
   $('agent-room').onchange = event => onPreferences({ agentRoom: event.target.value });
   $('agent-room-lights').onchange = event => onPreferences({ agentRoomLights: event.target.value });
+  const minutes = (id, key, low, high, fallback) => {
+    $(id).onchange = event => onPreferences({ [key]: Math.min(high, Math.max(low, Math.round(Number(event.target.value)) || fallback)) });
+  };
+  minutes('agent-done-minutes', 'agentDoneMinutes', 1, 1440, 30);
+  minutes('agent-gone-minutes', 'agentGoneMinutes', 10, 10080, 120);
+  minutes('agent-silence-minutes', 'agentSilenceMinutes', 1, 240, 10);
+  $('agent-detail').onchange = event => onPreferences({ agentDetail: event.target.value });
+  $('agent-ignored').onchange = event => onPreferences({
+    agentIgnored: event.target.value.split('\n').map(line => line.trim()).filter(Boolean).slice(0, 50).map(line => line.slice(0, 1024)),
+  });
+
+  // Claude Code connection: Orbit shows the settings.json change before it writes it.
+  function showStatus(status) {
+    connected = status.connected;
+    $('claude-code-status').textContent = status.connected
+      ? `Connected. Orbit's hooks are in ${status.settingsPath}.`
+      : `Not connected. Connect adds Orbit's hooks to ${status.settingsPath}.`;
+    $('claude-code-error').hidden = !status.settingsError;
+    $('claude-code-error').textContent = status.settingsError ?? '';
+    $('claude-code-connect').textContent = status.connected ? 'Disconnect Claude Code' : 'Connect Claude Code';
+    $('claude-code-connect').classList.toggle('primary', !status.connected);
+    real = status.sessions;
+    combine();
+  }
+  const showError = error => { $('claude-code-error').hidden = false; $('claude-code-error').textContent = String(error); };
+  let pending = null;
+  // The preview dialog is live-only markup; demo builds leave it out.
+  if (LIVE) $('claude-code-connect').onclick = async () => {
+    const connect = !connected;
+    try {
+      const preview = await invoke('agents_preview', { connect });
+      pending = connect;
+      $('claude-code-title').textContent = connect ? 'Connect Claude Code' : 'Disconnect Claude Code';
+      $('claude-code-confirm').textContent = connect ? 'Connect' : 'Disconnect';
+      $('claude-code-summary').textContent = connect
+        ? `Orbit adds these hooks to ${preview.path}. Your other settings and hooks stay as they are. Before the first change, Orbit copies the file to ${preview.backup}.`
+        : `Orbit removes its ${preview.entries} hook entries from ${preview.path}. Your other settings and hooks stay as they are.`;
+      $('claude-code-change').textContent = preview.change || 'No Orbit hooks found.';
+      $('claude-code-dialog').showModal();
+    } catch (error) { showError(error); }
+  };
+  if (LIVE) {
+    $('claude-code-cancel').onclick = () => $('claude-code-dialog').close();
+    $('claude-code-form').onsubmit = async event => {
+      event.preventDefault();
+      $('claude-code-dialog').close();
+      try { showStatus(await invoke(pending ? 'agents_connect' : 'agents_disconnect')); } catch (error) { showError(error); }
+    };
+  }
 
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && open && !document.querySelector('dialog[open]')) setView('overview'); });
   setInterval(() => { if (open) drawRoom(); }, 30000);
-  onSessions(sessions);
+  $('claude-code-settings').hidden = !LIVE;
+  combine();
+  if (LIVE) {
+    listen('orbit://agents', event => { real = event.payload; combine(); });
+    invoke('agents_status').then(showStatus).catch(showError);
+  }
 
   return {
     render(snapshot) {
@@ -139,7 +265,12 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       $('agent-cap').value = preferences.agentCap;
       $('agent-room').value = preferences.agentRoom;
       $('agent-room-lights').value = preferences.agentRoomLights ?? 'amber';
-      draw();
+      $('agent-detail').value = preferences.agentDetail ?? 'full';
+      $('agent-done-minutes').value = preferences.agentDoneMinutes ?? 30;
+      $('agent-gone-minutes').value = preferences.agentGoneMinutes ?? 120;
+      $('agent-silence-minutes').value = preferences.agentSilenceMinutes ?? 10;
+      if (document.activeElement !== $('agent-ignored')) $('agent-ignored').value = (preferences.agentIgnored ?? []).join('\n');
+      rebuild();
     },
     setOpen(value, panel = true) {
       open = value;
@@ -147,7 +278,10 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       if (value) drawRoom(); else highlighted = null;
     },
     highlight(id) { highlighted = id; drawRoom(); },
-    launch,
+    launch, ack, assign,
+    // Every stored line of a real session, for the room's LOG key; demo sessions use their own.
+    transcript: id => LIVE && real.some(session => session.id === id) ? invoke('agents_transcript', { id }).catch(() => null) : Promise.resolve(null),
+    live: LIVE,
     get sessions() { return sessions; },
   };
 }

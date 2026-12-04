@@ -150,3 +150,64 @@ pub async fn open_source_task(
 pub async fn list_vpns() -> Result<Vec<String>, String> {
     blocking(|| Ok(crate::vpn::list())).await
 }
+
+// Real Claude Code sessions (agents.rs). The commands fail with the reason when tracking could
+// not start, for example when Orbit's folder is not writable.
+pub struct AgentsState(pub Result<Arc<crate::agents::Agents>, String>);
+fn agents(state: &tauri::State<'_, AgentsState>) -> Result<Arc<crate::agents::Agents>, String> {
+    state.0.clone()
+}
+#[tauri::command]
+pub async fn agents_status(
+    state: tauri::State<'_, AgentsState>,
+) -> Result<crate::agents::AgentsStatus, String> {
+    let a = agents(&state)?;
+    blocking(move || Ok(a.status())).await
+}
+#[tauri::command]
+pub async fn agents_preview(
+    connect: bool,
+    state: tauri::State<'_, AgentsState>,
+) -> Result<crate::agents::SettingsPreview, String> {
+    let a = agents(&state)?;
+    blocking(move || a.preview(connect)).await
+}
+#[tauri::command]
+pub async fn agents_connect(
+    state: tauri::State<'_, AgentsState>,
+) -> Result<crate::agents::AgentsStatus, String> {
+    let a = agents(&state)?;
+    blocking(move || a.connect()).await
+}
+#[tauri::command]
+pub async fn agents_disconnect(
+    state: tauri::State<'_, AgentsState>,
+) -> Result<crate::agents::AgentsStatus, String> {
+    let a = agents(&state)?;
+    blocking(move || a.disconnect()).await
+}
+#[tauri::command]
+pub async fn agents_ack(
+    id: String,
+    state: tauri::State<'_, AgentsState>,
+) -> Result<Vec<crate::agents::SessionView>, String> {
+    let a = agents(&state)?;
+    blocking(move || Ok(a.ack(&id))).await
+}
+#[tauri::command]
+pub async fn agents_assign(
+    id: String,
+    task_id: Option<String>,
+    state: tauri::State<'_, AgentsState>,
+) -> Result<Vec<crate::agents::SessionView>, String> {
+    let a = agents(&state)?;
+    blocking(move || a.assign(&id, task_id)).await
+}
+#[tauri::command]
+pub async fn agents_transcript(
+    id: String,
+    state: tauri::State<'_, AgentsState>,
+) -> Result<Vec<crate::agents::Line>, String> {
+    let a = agents(&state)?;
+    blocking(move || Ok(a.transcript(&id))).await
+}
