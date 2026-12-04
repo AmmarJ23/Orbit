@@ -381,7 +381,7 @@ Decided in a design interview on 2026-12-05. Phase 2 shows real Claude Code sess
 - **Transcript detail.** A setting: **Full** (default), **Tools only**, or **Off**.
 - **Subagents.** A subagent folds into its parent session. It shows as a line, for example `⏺ Agent(explore) running · 2 subagents`. It has no craft of its own.
 - **Keys.**
-  - **ACK** removes a done or failed session.
+  - **ACK** removes a done, failed, or waiting session. Changed after the live test: a closed terminal sends no `SessionEnd`, so its waiting session needs a way out.
   - **LOG** switches that screen to the full stored transcript, newest page first. Each press shows the page before. After the oldest page, it goes back to the normal view.
   - **ASN** assigns the session to the tracked planet. A second press unassigns it.
 - **More than six sessions.**
