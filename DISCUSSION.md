@@ -279,7 +279,7 @@ Orbit runs as an ambient view on a side screen most of the time. The main test f
 
 Decide edge cases after you review phase 1: hidden tasks, the completed system, reduced motion, and sound.
 
-Status on 2026-12-05: the phase 1 design is good enough for now. The scene craft, the state phenomena, and the control room cockpit are in place on `feat/agent-view`. Next: the phase 1 edge cases, then phase 2.
+Status on 2026-12-05: the phase 1 design is good enough for now. The scene craft, the state phenomena, and the control room cockpit are in place on `feat/agent-view`. Phase 2 is decided and planned (see "Phase 2: tracking"). It also settles two phase 1 edge cases: hidden tasks and the completed system. Reduced motion and sound are still open.
 
 ### Scene
 
@@ -327,6 +327,114 @@ Corrected on 2026-12-04: the control room is a first-person room, not a list pan
 - Bezel strips: under each console screen, in the panels' style. A status screen's strip has its name (MFD 1 to MFD 6), a **TRK** key that tracks the session's planet, and a lamp that shows the session's state. The planet screen's strip has **◀**, **FLY**, and **▶** keys.
 - The **Control room lights** setting sets the colour of the ambient strips: amber (the default), blue, or off.
 - The Agents setting has two forms: **Control room** (the default) and **Glass panel**, a list at the station.
+
+### Phase 2: tracking — decided 5 December 2026
+
+Decided in a design interview on 2026-12-05. Phase 2 shows real Claude Code sessions from this Mac in the scene and in the control room.
+
+#### Decisions
+
+- **Scope.** Orbit tracks all Claude Code sessions on this Mac, in the terminal and in the desktop app. It does not track other machines.
+- **Hooks.** **Connect Claude Code** adds global hooks to `~/.claude/settings.json`. **Disconnect** removes them. Both buttons show the change to the file before they write it.
+- **Hook command.** Orbit installs `~/Library/Application Support/my.ammar.orbit/claude-hook.sh`. The script needs no `jq` or `node`. It appends each payload as one line to `agent-events.jsonl` in the same folder. Each entry is an `async` command hook, so Claude never waits on Orbit.
+- **Events.** `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `SubagentStart`, and `SubagentStop`.
+- **Settings file safety.** Connect keeps all other keys and hooks. Before the first write, Orbit copies the file to `settings.json.orbit-backup`. Orbit identifies its own entries by the script path. If the file is not valid JSON, Orbit does not change it and shows the error.
+- **Transport.** Orbit reads the spool file from its last offset. It trims the file after it stores the events. The spool keeps events while Orbit is closed. Orbit reads them on its next start.
+- **States.**
+  - Working: a prompt or a tool event.
+  - Waiting: `PermissionRequest`, or an elicitation notification.
+  - Done: `Stop`. A new prompt sets the session to working again.
+  - Failed: `StopFailure` only.
+  - A `PostToolUseFailure` is a red transcript line, not a failure of the session.
+  - Orbit ignores the idle notification.
+  - If a working session has no events for 10 minutes, it becomes done. This covers an Esc interrupt, which sends no event.
+- **Lifetimes.** These are settings:
+  - A done session stays for 30 minutes.
+  - A failed or waiting session stays until the session ends or you select ACK.
+  - A session with no events for 2 hours is removed.
+- **Session to task.**
+  - Orbit runs git in the session's `cwd` to get the branch.
+  - Orbit looks for a task ID in the branch first, then in the first prompt.
+  - It recognizes Redmine IDs (`#26430`, `26430-fix-…`) and ClickUp IDs (`CU-abc123`, or a raw ID that Orbit knows).
+  - It matches only tasks that are in Orbit. If more than one task matches, Orbit assigns none.
+  - A session with no task goes to the station beacon.
+- **Manual assignment.**
+  - In the room, **ASN** on a status strip assigns the session to the tracked planet. A second press on the same planet unassigns it.
+  - The glass panel has an assign menu.
+  - Orbit remembers each choice for that repository and branch.
+- **Hidden or completed task.**
+  - If filters hide the matched task, the session shows at the station beacon, labelled with the task ID.
+  - If the task is completed, the craft goes to its planet in the completed system when that planet is visible. If it is not visible, the craft goes to the station.
+- **Label.** The title is the custom session title, if there is one. If not, it is the first prompt, cut short. The meta line shows the repository folder, the branch, and the elapsed time.
+- **Transcript.** It is built from hook payloads only. Orbit does not read `transcript_path`. A line is one of these:
+  - a prompt
+  - a tool call with a short argument summary
+  - a failure, as a red line
+  - a permission request
+  - a subagent line
+  - the final reply
+- **Transcript detail.** A setting: **Full** (default), **Tools only**, or **Off**.
+- **Subagents.** A subagent folds into its parent session. It shows as a line, for example `⏺ Agent(explore) running · 2 subagents`. It has no craft of its own.
+- **Keys.**
+  - **ACK** removes a done or failed session.
+  - **LOG** switches that screen to the full transcript and back.
+- **More than six sessions.**
+  - Order: waiting, failed, working, done. Within a state, the session with the most recent event comes first.
+  - Station sessions are included.
+  - A session keeps its screen while it stays in the top six.
+  - The STATUS mini display shows the extra count, for example "+3", and lists all sessions.
+- **Ignored folders.** A setting with one path per line. Orbit drops sessions whose `cwd` is inside a listed folder, and deletes their stored lines.
+- **Demo agents.** The **Show demo agents** setting is off after you connect. Demo craft are marked "demo".
+- **Builds.** Real tracking runs in the live app only. Demo builds and the web demo keep demo agents and hide **Connect Claude Code**.
+- **LAUNCH.** In the live app, the launch panel is unlit and does nothing until phase 3.
+- **Storage.**
+  - `orbit.sqlite` stores the sessions, the assignments, and the last 200 transcript lines of each session.
+  - ACK and expiry delete a session's lines.
+- **Out of scope.** macOS notifications and sound for waiting or failed sessions are a later item.
+
+#### Plan
+
+1. **Rust module `agents.rs` (live build only).**
+   - Install the hook script.
+   - Commands to preview, connect, and disconnect the `settings.json` hooks, with the backup and the JSON check.
+   - Tables `agent_sessions`, `agent_lines`, and `agent_assignments` in `orbit.sqlite`.
+2. **Event reader.**
+   - A thread reads the spool every 500 ms from the stored offset.
+   - It applies the state rules, folds subagents, and makes transcript lines. It cuts large payloads.
+   - It trims the spool.
+   - It sends `orbit://agents` to the window with the session list.
+3. **Matching.**
+   - Find the branch with `git -C <cwd> rev-parse --abbrev-ref HEAD`, cached per `cwd`.
+   - Find task IDs against the tasks that `service.rs` knows.
+   - Apply the stored assignments. Apply the ignored folders.
+4. **Expiry.** A timer applies the 10-minute silence rule, the done lifetime, and the 2-hour removal. It applies the setting values.
+5. **Commands for the window.** `agents_status`, `agents_connect_preview`, `agents_connect`, `agents_disconnect`, `agents_ack`, `agents_assign`, and `agents_transcript`.
+6. **Preferences.** Add these to `model.rs`, each with its default:
+   - transcript detail
+   - done lifetime
+   - removal time
+   - working silence
+   - ignored folders
+   - show demo agents
+7. **`agents-view.js`.**
+   - Merge the live sessions with the demo sessions, if demo agents are on.
+   - Keep the phase 1 session shape. Add the branch, the lines, the subagent count, and the `demo` flag.
+   - Settings tab: **Connect Claude Code** or **Disconnect**, with the preview, and the new settings.
+   - Glass panel: an assign menu and ACK.
+8. **`control-room.js`.**
+   - Replace `demoLog` with the session's lines.
+   - Add the ASN key. Make LOG and ACK work.
+   - Apply the screen order rule and the "+N" on the mini display.
+   - Make the launch panel unlit in the live app.
+9. **`scene.js` and `agents.js`.** Put sessions on hidden tasks at the station beacon with a task ID label. Put sessions on completed tasks on the planet in the completed system, or at the station.
+10. **Check from end to end in the live app.**
+    - Connect. Confirm that a user-level hook fires in the desktop app.
+    - Run `claude -p` in a test folder on a branch that has a task ID. See the craft arrive and change state.
+    - Trigger a permission request. Trigger a tool failure.
+    - Use ASN, LOG, and ACK.
+    - Disconnect. Confirm that `settings.json` is the same as before, except for Orbit's entries.
+
+Acceptance: a real session in the terminal or the desktop app shows as a craft on its task's planet within seconds. Its state changes live. Its transcript shows on a status screen.
 
 ### Settings
 
