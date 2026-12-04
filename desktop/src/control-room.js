@@ -560,47 +560,94 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     texture.anisotropy = 4;
     return { canvas, ctx: canvas.getContext('2d'), texture };
   };
-  // A free-standing terminal with its own thin bezel: the launch terminal.
-  function terminal({ w, h, tex }, position, yaw, tilt) {
-    const unit = new THREE.Group();
-    unit.position.copy(position);
-    unit.rotation.y = yaw;
-    const frameMesh = new THREE.Mesh(new THREE.BoxGeometry(w + 0.024, h + 0.024, 0.03), frame);
-    frameMesh.position.z = -0.016;
-    const { canvas, ctx, texture } = screenCanvas(tex);
-    const glassMesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
-    glassMesh.position.z = 0.001;
-    const spill = glowSpill(0x79bfff);
-    spill.position.set(0, -h / 2 - 0.05, 0.12);
-    unit.add(frameMesh, glassMesh, spill);
-    unit.rotateX(tilt);
-    body.add(unit);
-    return { glass: glassMesh, canvas, ctx, texture, spill };
-  }
-
-  // The console: one continuous band of glass round the dash. Every screen edge lies on two shared
+  // The console: one continuous band of glass round the dash. Every screen edge lies on shared
   // circles, a lower one and a higher one set further back (the tilt), so neighbours share their
-  // edges exactly. One hood above and one sill below run the full span, with flush seams between.
+  // edges exactly. Under the glass, in the same tilted plane, runs a bezel strip in the panels'
+  // style: a stencilled name, soft keys and a state lamp for each screen. One hood above and one
+  // lip below run the full span, with flush seams between.
   const half = Math.asin(PLANET.w / 2 / CONSOLE.r);
   const lean = Math.tan(-CONSOLE.tilt) * CONSOLE.h;
+  const STRIP = { h: 0.07, ppm: 900 };
+  const stripLean = Math.tan(-CONSOLE.tilt) * STRIP.h;
   const low = (az, inset = 0) => at(az, CONSOLE.r - lean / 2 - inset, CONSOLE.y - CONSOLE.h / 2);
   const high = (az, inset = 0) => at(az, CONSOLE.r + lean / 2 - inset, CONSOLE.y + CONSOLE.h / 2);
+  const foot = (az, inset = 0) => at(az, CONSOLE.r - lean / 2 - stripLean - inset, CONSOLE.y - CONSOLE.h / 2 - STRIP.h);
   // Edge angles, left to right: three status facets, the planet screen, three status facets.
   const outward = n => half + n * CONSOLE.facet;
   const edges = [-outward(3), -outward(2), -outward(1), -half, half, outward(1), outward(2), outward(3)];
-  // The span between two edge angles as a finely divided quad, so the texture maps without a kink.
-  function span(a, b, inset = 0) {
+  // The surface between two edge angles and two edge curves, finely divided so a texture maps
+  // without a kink.
+  function span(a, b, inset = 0, bottomEdge = low, topEdge = high) {
     const geometry = new THREE.PlaneGeometry(1, 1, 16, 8);
     const position = geometry.attributes.position;
     const bottom = new THREE.Vector3(), top = new THREE.Vector3();
     for (let i = 0; i < position.count; i++) {
       const u = position.getX(i) + 0.5, v = position.getY(i) + 0.5;
-      bottom.lerpVectors(low(a, inset), low(b, inset), u);
-      top.lerpVectors(high(a, inset), high(b, inset), u);
+      bottom.lerpVectors(bottomEdge(a, inset), bottomEdge(b, inset), u);
+      top.lerpVectors(topEdge(a, inset), topEdge(b, inset), u);
       position.setXYZ(i, ...bottom.lerp(top, v).toArray());
     }
     geometry.computeBoundingSphere();
     return geometry;
+  }
+  // A frame on a facet's bezel strip at (u across, v up), its +z out of the panel.
+  function mount(a, b, u, v) {
+    const group = new THREE.Group();
+    const bottom = new THREE.Vector3().lerpVectors(foot(a), foot(b), u);
+    const top = new THREE.Vector3().lerpVectors(low(a), low(b), u);
+    group.position.copy(bottom.lerp(top, v));
+    const x = low(b).sub(low(a)).normalize();
+    const y = low((a + b) / 2).sub(foot((a + b) / 2)).normalize();
+    group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y)));
+    body.add(group);
+    return group;
+  }
+  const wideLegend = (text, colour = '#e6eaf0', background = '#2a303b') => canvasTexture(128, 72, (g, w, h) => {
+    g.fillStyle = background; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#151a22'; g.lineWidth = 4; g.strokeRect(2, 2, w - 4, h - 4);
+    g.fillStyle = colour; g.textAlign = 'center'; g.font = `bold ${text.length > 3 ? 26 : 32}px ${FONT}`;
+    g.fillText(text, w / 2, h / 2 + 11);
+  });
+  // Soft keys: clickable, labelled caps on the bezel strip.
+  const keys = [];
+  function softKey(group, x, label, action) {
+    const housingBox = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.03, 0.01), frame);
+    housingBox.position.set(x, 0, 0.005);
+    const cap = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 0.024), new THREE.MeshStandardMaterial({ map: wideLegend(label), roughness: 0.6 }));
+    cap.position.set(x, 0, 0.0105);
+    cap.userData.action = { type: 'key', ...action };
+    keys.push(cap);
+    group.add(housingBox, cap);
+  }
+  function lamp(group, x, map, colour) {
+    const housingBox = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.032, 0.008), frame);
+    housingBox.position.set(x, 0, 0.004);
+    const material = new THREE.MeshBasicMaterial({ map, color: colour, toneMapped: false });
+    const cap = new THREE.Mesh(new THREE.PlaneGeometry(0.044, 0.026), material);
+    cap.position.set(x, 0, 0.0085);
+    group.add(housingBox, cap);
+    return material;
+  }
+  // The bezel strip's face: the panels' grey with screws at the ends and the screen's name.
+  function strip(a, b, name) {
+    const width = 2 * CONSOLE.r * Math.sin((b - a) / 2);
+    const px = [Math.round(width * STRIP.ppm), Math.round(STRIP.h * STRIP.ppm)];
+    const texture = canvasTexture(...px, (g, W, H) => {
+      const base = g.createLinearGradient(0, 0, 0, H);
+      base.addColorStop(0, '#2c333f'); base.addColorStop(1, '#232934');
+      g.fillStyle = base; g.fillRect(0, 0, W, H);
+      g.fillStyle = '#4a5363'; g.fillRect(0, 0, W, 2);
+      for (const x of [14, W - 14]) {
+        g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, H / 2, 7, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#4a5363'; g.beginPath(); g.arc(x, H / 2, 5, 0, Math.PI * 2); g.fill();
+      }
+      g.font = `bold 20px ${FONT}`; g.fillStyle = stencil; g.fillText(name, 32, H / 2 + 7);
+      g.strokeStyle = '#5b6576'; g.lineWidth = 2;
+      const after = 32 + g.measureText(name).width + 12;
+      g.beginPath(); g.moveTo(after, H / 2); g.lineTo(after + 24, H / 2); g.stroke();
+    });
+    body.add(new THREE.Mesh(span(a, b, 0, foot, low), new THREE.MeshStandardMaterial({ map: texture, roughness: 0.75, metalness: 0.25, side: THREE.DoubleSide })));
+    return width;
   }
   function consoleScreen(a, b, { map = null, tex } = {}) {
     const drawn = map ? { canvas: null, ctx: null, texture: map } : screenCanvas(tex);
@@ -608,7 +655,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const glassMesh = new THREE.Mesh(span(a, b), new THREE.MeshBasicMaterial({ map: drawn.texture, toneMapped: Boolean(map), side: THREE.DoubleSide }));
     body.add(glassMesh);
     const spill = glowSpill(0x79bfff);
-    spill.position.copy(low((a + b) / 2, 0.12)).setY(CONSOLE.y - CONSOLE.h / 2 - 0.04);
+    spill.position.copy(foot((a + b) / 2, 0.12)).setY(CONSOLE.y - CONSOLE.h / 2 - STRIP.h - 0.03);
     body.add(spill);
     return { glass: glassMesh, ...drawn, spill };
   }
@@ -618,49 +665,134 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const shellParts = [];
   const housingQuad = (a, b, c, d) => shellParts.push(...a.toArray(), ...b.toArray(), ...c.toArray(), ...a.toArray(), ...c.toArray(), ...d.toArray());
   const hood = az => at(az, CONSOLE.r + lean / 2 - 0.13, CONSOLE.y + CONSOLE.h / 2 + 0.03);
-  const lip = az => at(az, CONSOLE.r - lean / 2 - 0.1, CONSOLE.y - CONSOLE.h / 2 - 0.015);
-  const backHigh = az => high(az, -0.05), backLow = az => low(az, -0.05);
+  const lip = az => at(az, CONSOLE.r - lean / 2 - stripLean - 0.1, CONSOLE.y - CONSOLE.h / 2 - STRIP.h - 0.012);
+  const backHigh = az => high(az, -0.05), backFoot = az => foot(az, -0.05);
   for (let i = 0; i < edges.length - 1; i++) {
     const a = edges[i], b = edges[i + 1];
     housingQuad(high(a), high(b), hood(b), hood(a));
-    housingQuad(low(a), low(b), lip(b), lip(a));
-    housingQuad(backLow(a), backLow(b), backHigh(b), backHigh(a));
+    housingQuad(foot(a), foot(b), lip(b), lip(a));
+    housingQuad(backFoot(a), backFoot(b), backHigh(b), backHigh(a));
     housingQuad(high(a), high(b), backHigh(b), backHigh(a));
-    housingQuad(low(a), low(b), backLow(b), backLow(a));
+    housingQuad(foot(a), foot(b), backFoot(b), backFoot(a));
     beam(hood(a), hood(b), 0.022);
     beam(lip(a), lip(b), 0.022);
     const ledA = lip(a).add(new THREE.Vector3(0, -0.016, 0)), ledB = lip(b).add(new THREE.Vector3(0, -0.016, 0));
     beam(ledA, ledB, 0.008, led);
+    // A thin rule between the glass and its bezel strip.
+    beam(low(a, 0.002), low(b, 0.002), 0.006, frame);
   }
-  for (const az of [edges[0], edges.at(-1)]) housingQuad(lip(az), low(az), high(az), hood(az));
+  for (const az of [edges[0], edges.at(-1)]) housingQuad(lip(az), foot(az), high(az), hood(az));
   const shellGeometry = new THREE.BufferGeometry();
   shellGeometry.setAttribute('position', new THREE.Float32BufferAttribute(shellParts, 3));
   shellGeometry.computeVertexNormals();
   body.add(new THREE.Mesh(shellGeometry, housing));
-  for (const az of edges.slice(1, -1)) beam(low(az, 0.004), high(az, 0.004), 0.01, frame);
+  for (const az of edges.slice(1, -1)) beam(foot(az, 0.004), high(az, 0.004), 0.01, frame);
 
-  // A status place is -1 to -3 (left of centre) or 1 to 3 (right); its facet's two edge angles.
+  // Status screens. Each strip has TRK (track this session's planet), two inert keys and a lamp
+  // that shows the session's state.
   const range = place => place < 0 ? [-outward(-place), -outward(-place - 1)] : [outward(place - 1), outward(place)];
+  const stateLegend = { working: 'RUN', waiting: 'ASK', done: 'DONE', failed: 'FAIL' };
+  const stateLamps = Object.fromEntries([...Object.keys(STATE), 'idle'].map(state => [state, wideLegend(stateLegend[state] ?? 'IDLE', '#ffffff', '#06080c')]));
   const screens = STATUS.order.map((place, slot) => {
     const [a, b] = range(place);
     const screen = consoleScreen(a, b, { tex: STATUS.tex });
     screen.glass.userData.action = { type: 'session', slot };
-    return Object.assign(screen, { session: null, overflow: 0, key: '', log: [], nextLine: 2 + slot * 0.7 });
+    const width = strip(a, b, `MFD ${slot + 1}`);
+    const bar = mount(a, b, 0.5, 0.5);
+    softKey(bar, -width / 2 + 0.25, 'TRK', { key: 'track', slot });
+    softKey(bar, -width / 2 + 0.31, 'LOG', { key: 'none' });
+    softKey(bar, -width / 2 + 0.37, 'ACK', { key: 'none' });
+    const lampMaterial = lamp(bar, width / 2 - 0.06, stateLamps.idle, '#ffffff');
+    return Object.assign(screen, { session: null, overflow: 0, key: '', log: [], nextLine: 2 + slot * 0.7, lampMaterial, phase: slot * 0.9 });
   });
 
-  // Planet screen: a render target fed by a camera that tracks the chosen planet, with a HUD over it.
+  // Planet screen: a render target fed by a camera that tracks the chosen planet, with a HUD over
+  // it. Its strip has the step and fly keys and a camera lamp.
   const feed = new THREE.WebGLRenderTarget(640, 358, { samples: 2 });
   const planetScreen = consoleScreen(-half, half, { map: feed.texture });
   planetScreen.glass.userData.action = { type: 'planet' };
   const hud = screenCanvas(PLANET.tex);
   const hudMesh = new THREE.Mesh(span(-half, half, 0.003), new THREE.MeshBasicMaterial({ map: hud.texture, transparent: true, toneMapped: false, depthWrite: false, side: THREE.DoubleSide }));
   body.add(hudMesh);
+  {
+    strip(-half, half, 'TRACK');
+    const bar = mount(-half, half, 0.5, 0.5);
+    softKey(bar, -0.07, '◀', { key: 'step', direction: -1 });
+    softKey(bar, 0, 'FLY', { key: 'focus' });
+    softKey(bar, 0.07, '▶', { key: 'step', direction: 1 });
+    const material = lamp(bar, 0.33, wideLegend('CAM', '#ffffff', '#06080c'), LAMP.green);
+    buttons.push({ material, colour: new THREE.Color(LAMP.green), mode: 'steady', phase: 0 });
+  }
   const tracker = new THREE.PerspectiveCamera(32, PLANET.w / PLANET.h, 0.01, 200);
   const trackerAim = new THREE.Vector3();
 
-  // Launch terminal: reclined on the dash below the planet screen.
-  const launch = terminal(LAUNCH, at(0, 1.02, 0.9), 0, deg(-50));
-  launch.glass.userData.action = { type: 'launch' };
+  // Launch control: a reclined panel in front of the console with the launch screen, a REPO knob,
+  // a PROMPT knob and a lit LAUNCH button in a hatched surround. Knobs and button are clickable.
+  const PANEL = { w: 0.72, h: 0.3, px: [1152, 480] };
+  const launchUnit = new THREE.Group();
+  // Its far edge rests on the dash top, under the sightline to the planet screen's strip; it lies
+  // back at 70 degrees and clears the fascia.
+  const RECLINE = deg(70);
+  launchUnit.position.copy(at(0, 1.05 - PANEL.h / 2 * Math.sin(RECLINE), 0.87 - PANEL.h / 2 * Math.cos(RECLINE)));
+  launchUnit.rotateX(-RECLINE);
+  body.add(launchUnit);
+  const onPanel = (cx, cy, z = 0) => new THREE.Vector3((cx / PANEL.px[0] - 0.5) * PANEL.w, (0.5 - cy / PANEL.px[1]) * PANEL.h, z);
+  const panelBack = new THREE.Mesh(new THREE.BoxGeometry(PANEL.w + 0.02, PANEL.h + 0.02, 0.03), frame);
+  panelBack.position.z = -0.016;
+  const panelFace = new THREE.Mesh(new THREE.PlaneGeometry(PANEL.w, PANEL.h), new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0.25, map: canvasTexture(...PANEL.px, (g, W, H) => {
+    const base = g.createLinearGradient(0, 0, 0, H);
+    base.addColorStop(0, '#2c333f'); base.addColorStop(1, '#232934');
+    g.fillStyle = base; g.fillRect(0, 0, W, H);
+    for (const x of [16, W - 16]) for (const y of [16, H - 16]) {
+      g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#4a5363'; g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill();
+    }
+    g.font = `bold 26px ${FONT}`; g.fillStyle = CLAUDE; g.fillText('✻', 40, 62);
+    g.fillStyle = stencil; g.fillText('LAUNCH CONTROL', 76, 62);
+    g.strokeStyle = stencil; g.lineWidth = 3; g.strokeRect(26, 86, 652, 340);
+    g.strokeRect(706, 86, 160, 340);
+    g.font = `bold 18px ${FONT}`; g.textAlign = 'center';
+    g.fillText('REPO', 786, 228); g.fillText('PROMPT', 786, 410);
+    // Hatched surround for the launch button.
+    const bx = 1000, by = 248;
+    g.save(); g.beginPath(); g.rect(bx - 82, by - 82, 164, 164); g.rect(bx - 66, by - 66, 132, 132); g.clip('evenodd');
+    for (let i = -200; i < 200; i += 22) { g.fillStyle = (i / 22) % 2 ? '#e8c547' : '#1a1f28'; g.beginPath(); g.moveTo(bx + i, by - 82); g.lineTo(bx + i + 22, by - 82); g.lineTo(bx + i - 142, by + 82); g.lineTo(bx + i - 164, by + 82); g.fill(); }
+    g.restore();
+    g.fillStyle = stencil; g.fillText('LAUNCH', bx, by + 112);
+    g.textAlign = 'left';
+  }) }));
+  launchUnit.add(panelBack, panelFace);
+  const launchCanvas = screenCanvas(LAUNCH.tex);
+  const launchGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.2), new THREE.MeshBasicMaterial({ map: launchCanvas.texture, toneMapped: false }));
+  launchGlass.position.copy(onPanel(352, 256, 0.004)); // Far enough off the face to avoid depth fighting.
+  launchGlass.userData.action = { type: 'launch' };
+  const launchSpill = glowSpill(0x79bfff);
+  launchSpill.position.copy(onPanel(352, 470, 0.1));
+  launchUnit.add(launchGlass, launchSpill);
+  const launch = { glass: launchGlass, ...launchCanvas, spill: launchSpill };
+  const launchKnobs = {};
+  for (const [name, cy] of [['repo', 152], ['prompt', 336]]) {
+    const knob = new THREE.Group();
+    knob.position.copy(onPanel(786, cy, 0.009));
+    const cap = new THREE.Mesh(knobGeometry, bezel);
+    cap.rotation.x = Math.PI / 2;
+    cap.scale.setScalar(1.3);
+    cap.userData.action = { type: 'key', key: name };
+    const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.022, 0.003), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    pointer.position.set(0, 0.011, 0.013);
+    knob.add(cap, pointer);
+    keys.push(cap);
+    launchUnit.add(knob);
+    launchKnobs[name] = knob;
+  }
+  const launchButtonBox = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, 0.016), frame);
+  launchButtonBox.position.copy(onPanel(1000, 248, 0.008));
+  const launchButtonMaterial = new THREE.MeshBasicMaterial({ map: legendTexture('LAUNCH', ''), color: CLAUDE, toneMapped: false });
+  const launchButton = new THREE.Mesh(new THREE.PlaneGeometry(0.066, 0.066), launchButtonMaterial);
+  launchButton.position.copy(onPanel(1000, 248, 0.0165));
+  launchButton.userData.action = { type: 'key', key: 'launch' };
+  keys.push(launchButton);
+  launchUnit.add(launchButtonBox, launchButton);
   const launchState = { prompt: 0, repo: 0, last: null, flash: 0 };
 
   const fill = new THREE.PointLight(0xc4d8ff, 1.6, 0.42, 1);
@@ -1034,6 +1166,14 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     }
     planetScreen.spill.material.opacity = 0.1;
     launch.spill.material.opacity = 0.08;
+    // Strip lamps follow each screen's session; the launch button glows when a planet is tracked.
+    for (const screen of screens) {
+      const state = screen.session?.state ?? 'idle';
+      screen.lampMaterial.map = stateLamps[state];
+      const on = state === 'idle' ? 0.15 : state === 'waiting' ? (Math.sin(time * 3 + screen.phase) > 0 ? 1 : 0.2) : 1;
+      screen.lampMaterial.color.set(STATE[state]?.colour ?? '#ffffff').multiplyScalar(on);
+    }
+    launchButtonMaterial.color.set(CLAUDE).multiplyScalar(launchState.flash > 0 ? 1.6 : targetId ? 0.9 + 0.1 * Math.sin(time * 2) : 0.15);
     launchState.flash -= delta;
     for (const { material, colour, mode, phase } of buttons) {
       const blink = Math.sin(time * 2.2 + phase) > 0;
@@ -1074,17 +1214,23 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   }
 
   const raycaster = new THREE.Raycaster();
-  const pickable = [...screens.map(screen => screen.glass), planetScreen.glass, launch.glass];
+  const pickable = [...screens.map(screen => screen.glass), planetScreen.glass, launch.glass, ...keys];
   function hit(pointer) {
     raycaster.setFromCamera(pointer, camera);
     const found = raycaster.intersectObjects(pickable, false)[0];
     if (!found) return null;
     const action = found.object.userData.action;
     const [u, v] = [found.uv.x, 1 - found.uv.y];
-    if (action.type === 'session') {
-      const taskId = screens[action.slot].session?.taskId;
-      return taskId && taskId !== targetId && list().some(target => target.id === taskId) ? { type: 'track', taskId } : null;
+    // Physical keys: soft keys on the bezel strips and the launch panel's knobs and button.
+    if (action.type === 'key') {
+      if (action.key === 'track') return hit.track(screens[action.slot].session?.taskId);
+      if (action.key === 'step') return list().length > 1 ? { type: 'step', direction: action.direction } : null;
+      if (action.key === 'focus') return targetId ? { type: 'focus', taskId: targetId } : null;
+      if (action.key === 'launch') return targetId ? { type: 'launch' } : null;
+      if (action.key === 'repo' || action.key === 'prompt') return { type: action.key };
+      return null;
     }
+    if (action.type === 'session') return hit.track(screens[action.slot].session?.taskId);
     if (action.type === 'planet') {
       if (list().length > 1 && u < 0.14) return { type: 'step', direction: -1 };
       if (list().length > 1 && u > 0.86) return { type: 'step', direction: 1 };
@@ -1096,6 +1242,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     if (y > 250 && y < 340 && targetId) return { type: 'launch' };
     return null;
   }
+
+  hit.track = taskId => taskId && taskId !== targetId && list().some(target => target.id === taskId) ? { type: 'track', taskId } : null;
 
   const savedFov = camera.fov;
   return {
@@ -1128,8 +1276,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       if (action.type === 'track') { targetId = action.taskId; drawHud(clock); for (const screen of screens) drawScreen(screen, clock); }
       if (action.type === 'focus') return action.taskId;
       if (action.type === 'step') { step(action.direction); drawHud(clock); }
-      if (action.type === 'repo') launchState.repo = (launchState.repo + 1) % REPOS.length;
-      if (action.type === 'prompt') launchState.prompt = (launchState.prompt + 1) % PROMPTS.length;
+      if (action.type === 'repo') { launchState.repo = (launchState.repo + 1) % REPOS.length; launchKnobs.repo.rotation.z -= 0.6; }
+      if (action.type === 'prompt') { launchState.prompt = (launchState.prompt + 1) % PROMPTS.length; launchKnobs.prompt.rotation.z -= 0.6; }
       if (action.type === 'launch') {
         const title = PROMPTS[launchState.prompt];
         onLaunch({ taskId: targetId, title, repo: REPOS[launchState.repo] });
