@@ -230,13 +230,15 @@ pub enum AgentFailed {
     Storm,
     Light,
 }
-// Where the Agents control room opens: a glass panel at the station, or a cabin console.
+// What the Agents tab opens: a first-person control room with one terminal per session, or a
+// glass list panel at the station.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AgentRoom {
     #[default]
+    #[serde(alias = "cabin")]
+    Room,
     Panel,
-    Cabin,
 }
 const fn on() -> bool {
     true
@@ -419,7 +421,7 @@ impl Default for Preferences {
             agent_waiting: AgentWaiting::Aurora,
             agent_done: AgentDone::Trace,
             agent_failed: AgentFailed::Storm,
-            agent_room: AgentRoom::Panel,
+            agent_room: AgentRoom::Room,
         }
     }
 }

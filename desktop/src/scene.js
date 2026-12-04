@@ -14,6 +14,7 @@ import { createProbes } from './probes.js';
 import { createProbeCallout } from './probe-callout.js';
 import { createPlanetNotes } from './planet-notes.js';
 import { createAgents } from './agents.js';
+import { createControlRoom } from './control-room.js';
 import { createAgentsView, stateNames as agentStateNames } from './agents-view.js';
 
 const DEMO = import.meta.env.VITE_ORBIT_DEMO === 'true';
@@ -438,6 +439,14 @@ const probes = createProbes({ scene, station, stationBody, stationMaterial, pane
 const agents = createAgents({ scene, camera, station, stationMaterial, panelMaterial, radialSprite, reducedMotion, anchorOf: taskAnchor });
 let hoveredAgent = null;
 let beaconHover = false;
+// The control room: a module beside the station that you stand in, one terminal per session.
+const controlRoom = createControlRoom({ scene, camera, station, centre: systemCentres.active, glowTexture: radialSprite('rgba(255,255,255,1)', 'rgba(255,255,255,0)') });
+let agentRoom = 'room';
+let inRoom = false;
+const roomVeil = Object.assign(document.createElement('div'), { className: 'room-veil' });
+const roomHint = Object.assign(document.createElement('p'), { className: 'room-hint', textContent: 'Drag to look around · Click a screen to show its planet · Esc to leave' });
+document.body.append(roomVeil, roomHint);
+const taskTitle = id => latestTasks.find(task => task.id === id)?.title ?? null;
 let hoveredProbe = null;
 let hoveredNote = null; // A note hovered in the planet callout.
 let latestNotes = [];
@@ -660,6 +669,11 @@ const pick = () => { const object = raycaster.intersectObjects(pickable())[0]?.o
 const pickStation = () => view === 'active' && raycaster.intersectObject(station, true).length > 0;
 // Hover reveals a label for waiting planets, or for any planet while labels are off.
 canvas.addEventListener('pointermove', e => {
+  if (inRoom) {
+    if (e.buttons) controlRoom.drag(e.movementX, e.movementY);
+    else { pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1); canvas.style.cursor = controlRoom.pick(pointer) ? 'pointer' : 'grab'; }
+    return;
+  }
   if (e.buttons || travel.active) return;
   pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
   raycaster.setFromCamera(pointer,camera);
@@ -676,6 +690,13 @@ canvas.addEventListener('pointerleave', () => { hovered = null; hoveredProbe = n
 canvas.addEventListener('pointerdown', e => { down = {x:e.clientX, y:e.clientY}; });
 canvas.addEventListener('pointerup', e => {
   if (!down || travel.active || Math.hypot(e.clientX-down.x,e.clientY-down.y)>5) return;
+  if (inRoom) {
+    pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
+    const session = controlRoom.pick(pointer);
+    down = null;
+    if (session?.taskId && taskPlanets.has(session.taskId)) { setView('overview'); pendingFocus = session.taskId; }
+    return;
+  }
   pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
   raycaster.setFromCamera(pointer,camera);
   const agent = view === 'active' ? agents.pick(raycaster) : null;
@@ -918,9 +939,25 @@ function updateRoomFlight(delta) {
   }
   return true;
 }
+let pendingFocus = null;
+// Room mode: fly to just outside the module, fade, and stand inside. Panel mode: the glass list.
 function enterControlRoom() {
   const go = () => {
     roomReturn ??= { target: controls.target.clone(), position: camera.position.clone() };
+    if (agentRoom === 'room') {
+      const door = controlRoom.doorway(new THREE.Vector3());
+      const inside = controlRoom.eye(new THREE.Vector3());
+      controls.minDistance = 0.5;
+      flyCamera(inside, door, () => fadeRoom(() => {
+        controlRoom.show(true);
+        inRoom = true;
+        controls.enabled = false;
+        camera.near = 0.005; camera.updateProjectionMatrix();
+        document.body.classList.add('in-room');
+        canvas.style.cursor = 'grab';
+      }));
+      return;
+    }
     const at = station.getWorldPosition(new THREE.Vector3());
     const outward = new THREE.Vector3(at.x, 0, at.z).normalize();
     // Behind and above the station, looking in across it at the system; the panel sits on the right.
@@ -937,7 +974,29 @@ function leaveControlRoom() {
   if (!roomReturn) return;
   const back = roomReturn;
   roomReturn = null;
-  flyCamera(back.target, back.position, () => { controls.minDistance = 21; });
+  const flyBack = () => flyCamera(back.target, back.position, () => {
+    controls.minDistance = 21;
+    if (pendingFocus) { focusTask(pendingFocus); pendingFocus = null; }
+  });
+  if (!inRoom) { flyBack(); return; }
+  fadeRoom(() => {
+    inRoom = false;
+    controlRoom.show(false);
+    camera.near = 0.1; camera.updateProjectionMatrix();
+    camera.up.set(0, 1, 0);
+    document.body.classList.remove('in-room');
+    canvas.style.cursor = '';
+    camera.position.copy(controlRoom.doorway(new THREE.Vector3()));
+    controls.target.copy(controlRoom.eye(new THREE.Vector3()));
+    camera.lookAt(controls.target);
+    flyBack();
+  });
+}
+// A short dip to dark covers the step through the hull.
+function fadeRoom(then) {
+  const quick = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  roomVeil.classList.add('dark');
+  setTimeout(() => { then(); requestAnimationFrame(() => roomVeil.classList.remove('dark')); }, quick ? 0 : 320);
 }
 function positionCallout(card, point) {
   calloutPoint.copy(point).project(camera);
@@ -1093,7 +1152,8 @@ function animate(now) {
   if (delta === null) return;
   updateScene(delta);
   updateFormations(delta);
-  if (!travel.update(delta) && !updateRoomFlight(delta)) controls.update();
+  if (inRoom) controlRoom.update(delta, now / 1000);
+  else if (!travel.update(delta) && !updateRoomFlight(delta)) controls.update();
   updateBackdrop();
   completionSystem.update(delta, paused, speed);
   probes.update(delta, paused ? 0 : delta * speed, simulationTime);
@@ -1273,8 +1333,10 @@ function applySnapshot(snapshot, { settle, animate }) {
   $('planet-notes-note').textContent = planetNotesNotes[notesPreferences.style] ?? '';
   agents.setStyles({ working: preferences.agentWorking, waiting: preferences.agentWaiting, done: preferences.agentDone, failed: preferences.agentFailed });
   agents.setCap(preferences.agentCap ?? 3);
+  agentRoom = preferences.agentRoom === 'panel' ? 'panel' : 'room';
   agentsView.render(snapshot);
   agents.apply(agentsView.sessions, { settle });
+  controlRoom.setSessions(agentsView.sessions, taskTitle);
   probeCallout.render(snapshot);
   ui.render(snapshot); tasksView.render(snapshot); notesView.render(snapshot); refreshSelection(); updateLabels();
 }
@@ -1285,7 +1347,7 @@ function setView(name) {
   currentView = name;
   tasksView.setOpen(name === 'tasks');
   notesView.setOpen(name === 'notes');
-  agentsView.setOpen(name === 'agents');
+  agentsView.setOpen(name === 'agents', agentRoom === 'panel');
   document.body.classList.toggle('panel-open', name !== 'overview');
   document.body.classList.toggle('agents-open', name === 'agents');
   if (name === 'agents' && leaving !== 'agents') enterControlRoom();
@@ -1298,7 +1360,7 @@ function setView(name) {
 for (const button of document.querySelectorAll('.nav-tabs [data-view]')) button.onclick = () => setView(button.dataset.view);
 tasksView = createTasksView({ controller: () => controller, focusTask, setView });
 const agentsView = createAgentsView({
-  onSessions: sessions => agents.apply(sessions),
+  onSessions: sessions => { agents.apply(sessions); controlRoom.setSessions(sessions, taskTitle); },
   onPreferences: patch => controller.savePreferences(patch),
   focusTask, setView,
 });

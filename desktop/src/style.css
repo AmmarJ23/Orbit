@@ -441,3 +441,9 @@ body.panel-open:not(.agents-open) .agent-counts{visibility:hidden}
 .demo-agents{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:5px;max-height:180px;overflow:auto}
 .demo-agents li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:6px}.demo-agents span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
 #agent-cap{width:100%;display:block;padding:8px 10px;margin-top:6px;border:1px solid var(--border);border-radius:8px;background:#151e32d9;color:var(--text);font:inherit;font-size:12px}
+/* Control room: the dip to dark through the hull, and the hint while you stand inside. */
+.room-veil{position:fixed;inset:0;background:#05080f;opacity:0;pointer-events:none;transition:opacity .3s;z-index:7}
+.room-veil.dark{opacity:1}
+.room-hint{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);margin:0;padding:5px 12px;border:1px solid var(--border);border-radius:8px;background:#0c1222cc;color:var(--muted);font-size:11px;pointer-events:none;opacity:0;transition:opacity .3s;z-index:5}
+body.in-room .room-hint{opacity:1}
+body.in-room :is(.planet-labels,.ring-labels,.arrival-tags,.agent-counts,#agent-tag,#station-label,#probe-tag){visibility:hidden}

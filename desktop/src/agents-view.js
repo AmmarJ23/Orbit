@@ -134,9 +134,9 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       $('agent-room').value = preferences.agentRoom;
       draw();
     },
-    setOpen(value) {
+    setOpen(value, panel = true) {
       open = value;
-      $('agents-view').hidden = !value;
+      $('agents-view').hidden = !(value && panel);
       if (value) drawRoom(); else highlighted = null;
     },
     highlight(id) { highlighted = id; drawRoom(); },
