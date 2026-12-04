@@ -279,6 +279,8 @@ Orbit runs as an ambient view on a side screen most of the time. The main test f
 
 Decide edge cases after you review phase 1: hidden tasks, the completed system, reduced motion, and sound.
 
+Status on 2026-12-05: the phase 1 design is good enough for now. The scene craft, the state phenomena, and the control room cockpit are in place on `feat/agent-view`. Next: the phase 1 edge cases, then phase 2.
+
 ### Scene
 
 #### Craft
