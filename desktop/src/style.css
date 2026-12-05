@@ -423,7 +423,7 @@ input.note-title:focus-visible{outline:none}input.note-title::placeholder{color:
 @media (prefers-reduced-motion:reduce){.agents-view:not([hidden]){animation:none}}
 .agents-view h2{margin:0;font-size:16px}
 .agents-list{list-style:none;margin:14px 0 0;padding:0;overflow:auto;display:flex;flex-direction:column;gap:6px}
-.agent-row{display:grid;grid-template-columns:108px 1fr auto;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:#151e3280;--state:var(--primary)}
+.agent-row{display:grid;grid-template-columns:108px minmax(0,1fr);align-items:center;gap:8px 10px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:#151e3280;--state:var(--primary)}
 .agent-row.highlighted{border-color:var(--state)}
 .agent-row[data-state=waiting]{--state:var(--warning)}.agent-row[data-state=done]{--state:var(--success)}.agent-row[data-state=failed]{--state:var(--danger)}
 .agent-state{display:flex;align-items:center;gap:7px;color:var(--state);font-size:11px}.agent-state .dot{background:var(--state)}
@@ -440,21 +440,22 @@ body.panel-open:not(.agents-open) .agent-counts{visibility:hidden}
 .demo-agent-add{display:grid;grid-template-columns:1fr auto auto;gap:6px;margin-top:10px}.demo-agent-add select{min-width:0}
 .demo-agents{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:5px;max-height:180px;overflow:auto}
 .demo-agents li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:6px}.demo-agents span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
-#agent-cap,#agent-done-minutes,#agent-gone-minutes,#agent-silence-minutes{width:100%;display:block;padding:8px 10px;margin-top:6px;border:1px solid var(--border);border-radius:8px;background:#151e32d9;color:var(--text);font:inherit;font-size:12px}
+#agent-cap,#agent-done-minutes,#agent-gone-minutes,#agent-silence-minutes,#agent-claude-path{width:100%;display:block;padding:8px 10px;margin-top:6px;border:1px solid var(--border);border-radius:8px;background:#151e32d9;color:var(--text);font:inherit;font-size:12px}
 /* Control room: the dip to dark through the hull, and the hint while you stand inside. */
 .room-veil{position:fixed;inset:0;background:#05080f;opacity:0;pointer-events:none;transition:opacity .3s;z-index:7}
 .room-veil.dark{opacity:1}
 body.in-room :is(.planet-labels,.ring-labels,.arrival-tags,.agent-counts,#agent-tag,#station-label,#probe-tag){visibility:hidden}
 
 /* Agents settings: Claude Code connection, ignored folders and the settings.json change. */
-#agent-ignored{width:100%;box-sizing:border-box;resize:vertical;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0b1220;color:var(--text);border:1px solid var(--border);border-radius:7px;padding:6px 8px;margin-top:4px}
+#agent-ignored,#agent-repositories,#agent-templates{display:block;width:100%;box-sizing:border-box;resize:vertical;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0b1220;color:var(--text);border:1px solid var(--border);border-radius:7px;padding:6px 8px;margin-top:4px}
 .agent-error{color:var(--danger)}
+#agent-launch-live label,label[for=agent-templates]{display:block;margin-top:14px}
 #claude-code-connect{margin:4px 0 8px}
 .settings-change{max-height:46vh;overflow:auto;margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:8px;background:#0b1220;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;color:var(--muted)}
-.agent-row .agent-actions{display:flex;gap:6px;align-items:center}
-.agent-row .agent-actions select{max-width:160px}
+.agent-row .agent-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;align-items:center}
+.agent-row .agent-actions select{flex:1 1 96px;max-width:180px;margin-right:auto}
 .agent-row .demo-mark{color:var(--muted);font-size:11px;border:1px solid var(--border);border-radius:5px;padding:0 4px;margin-left:6px;font-weight:400}
-.prefs-panel .settings-sub+.note,.prefs-panel #claude-code-status+.note,.prefs-panel #agent-detail-note,.prefs-panel #agent-ignored-note{margin-top:6px}
+.prefs-panel .settings-sub+.note,.prefs-panel #claude-code-status+.note,.prefs-panel #agent-detail-note,.prefs-panel #agent-ignored-note,.prefs-panel #agent-terminal-app-note,.prefs-panel #agent-claude-path-note,.prefs-panel #agent-repositories-note,.prefs-panel #agent-templates-note{margin-top:6px}
 
 /* Launch console (launch-console.js): the launch screen brought up close, in the terminal's look. */
 .launch-console{--lc-font:"SF Mono",Menlo,"JetBrains Mono",ui-monospace,monospace;--lc-amber:#d97757;--lc-text:#eef1f6;--lc-dim:#a9b3c4;--lc-faint:#7f8aa0;--lc-rule:#34405a;
