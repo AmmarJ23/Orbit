@@ -279,7 +279,7 @@ Orbit runs as an ambient view on a side screen most of the time. The main test f
 
 Decide edge cases after you review phase 1: hidden tasks, the completed system, reduced motion, and sound.
 
-Status on 2026-12-05: the phase 1 design is good enough for now. The scene craft, the state phenomena, and the control room cockpit are in place on `feat/agent-view`. Phase 2 is decided and planned (see "Phase 2: tracking"). It also settles two phase 1 edge cases: hidden tasks and the completed system. Reduced motion and sound are still open.
+Status on 2026-12-05: the phase 1 design is good enough for now. The scene craft, the state phenomena, and the control room cockpit are in place on `feat/agent-view`. Phase 2 is built and tested (see "Phase 2: tracking"). It also settles two phase 1 edge cases: hidden tasks and the completed system. Reduced motion and sound are still open. Phase 3 is decided and planned (see "Phase 3: launch").
 
 ### Scene
 
@@ -441,6 +441,104 @@ Decided in a design interview on 2026-12-05. Phase 2 shows real Claude Code sess
     - Disconnect. Confirm that `settings.json` is the same as before, except for Orbit's entries.
 
 Acceptance: a real session in the terminal or the desktop app shows as a craft on its task's planet within seconds. Its state changes live. Its transcript shows on a status screen.
+
+### Phase 3: launch — decided 5 December 2026
+
+Decided in a design interview on 2026-12-05. In phase 3 you start Claude Code sessions for a task from the control room.
+
+#### Facts checked before the decisions
+
+- `claude --bg -n "<name>" "<prompt>"` starts a background session in the current folder and prints `backgrounded · <short id> · <name>`.
+- `--session-id` has no effect with `--bg`, so Orbit reads the short ID from the output.
+- `claude agents --json --all` maps the short ID to the full `sessionId`, the folder, and the state.
+- Hooks fire in background sessions. The session uses your default permission mode.
+- `claude attach|logs|stop|rm <short id>` work on background sessions.
+- `@/absolute/path` in the prompt makes Claude read that file before it answers.
+- In a folder you have not trusted, a background launch fails with "Workspace not trusted". Claude Code keeps trust in `~/.claude.json` as `projects["<folder>"].hasTrustDialogAccepted`.
+- `claude` is in `/opt/homebrew/bin`, which an app opened from Finder does not search.
+- `claude-cli://open?cwd=…&q=…` opens a terminal with interactive Claude and the prompt filled in.
+
+#### Decisions
+
+- **Launch method (Q1).** A setting with two values:
+  - **Background** is the default. Orbit runs `claude --bg`, and no window opens.
+  - **Terminal** opens the `claude-cli://` deep link. You press Enter in the terminal.
+- **Link to the task (Q2).** For a background launch, Orbit reads the short ID and gets the full ID from `claude agents --json`. Then it assigns that session to the task directly. The launched session's own task comes before branch and prompt matching. The session name is `#<id> <task title>`, cut to 60 characters (Q20).
+- **Repositories (Q3, Q13).**
+  - The list holds every repository root where Orbit saw a tracked session, plus the folders in the **Repositories** setting (one per line).
+  - The newest are first. The default is the repository last used for this task, or for the same project.
+  - **Browse…** opens a folder picker and adds the folder. Orbit refuses a folder that is not in a git repository.
+- **Launch console (Q11).**
+  - Select the launch screen to open the console.
+  - The console is an HTML panel in the terminal style: dark glass, monospace text, amber accents, and a scanline glow. It covers most of the window. The room stays behind it, dimmed and blurred.
+  - A setting **Console opening animation** has the values Grow from the screen (default) and None.
+- **Task field (Q12, Q22).**
+  - A dropdown with a search box. It lists every task Orbit shows. Search matches the ID, title, and project.
+  - A filter bar has **Source** chips (All, Redmine, ClickUp), a **Project** dropdown, and **Show completed** (off by default). The console remembers the filters.
+  - The default is the planet that TRACK is on. After a launch, TRACK moves to the launched task.
+- **Prompt (Q4, Q14).**
+  - A multi-line text box. It is filled from a template when the console opens.
+  - The **Prompt templates** setting holds the templates. The default is `Work on #{id}: {title}`, then `{url}` on the next line. Placeholders are `{id}`, `{title}`, `{url}`, and `{project}`.
+  - If you have more than one template, a row above the box switches the template. If you edited the text, switching asks first.
+  - A change of task fills the box again only if you did not edit it.
+- **Attachments (Q21).**
+  - Drop files on the console, paste an image with Cmd+V, or select **Browse…**. Each file shows as a chip with a remove button.
+  - On launch, Orbit adds one line `@/absolute/path` per file at the end of the prompt.
+  - Orbit does not copy dropped or browsed files. It saves a pasted image to `agent-attachments/<launch id>/paste-N.png` in the app support folder, and deletes it when the session is removed.
+- **Per-launch options (Q15).** A row under the prompt starts from the settings and changes only this launch: method, permission mode, model, and worktree.
+  - **Launch permission mode** setting (Q6): Your Claude Code default (default), Plan, Accept edits, or Auto.
+  - **Model** setting: Your default (default), Opus, Sonnet, or Haiku. Orbit passes `--model`.
+  - **New worktree per launch** setting (Q5): off by default. Orbit passes `--worktree`.
+- **Launching from the console (Q16).**
+  - The exact command shows under the button and changes as you edit.
+  - LAUNCH or Cmd+Enter starts the session at once. Esc closes the console.
+  - On success, the console closes and the craft leaves the station.
+  - On failure, the console stays open and shows the error.
+- **Physical panel (Q17, Q9).**
+  - REPO cycles the repositories for the tracked task. PROMPT cycles the templates.
+  - LAUNCH starts the tracked task with the current values. The first press arms it: the button blinks and the screen shows the command. A second press within 4 seconds starts the session.
+- **Finding `claude` (Q18).** On the first launch, Orbit runs `zsh -lc 'command -v claude'` and keeps the path. The **Claude Code path** setting overrides it. If Orbit cannot find `claude`, the console shows the error and a link to the setting.
+- **Terminal launches (Q19).** Orbit stores a pending launch: folder, task, and time. The first new session from that folder within 2 minutes goes to that task. Then the pending launch expires. `#{id}` in the prompt still allows a prompt match.
+- **Untrusted folder (Q23).** When the repository changes, Orbit checks the folder and its parents in `~/.claude.json`. If none is trusted, the row shows "not trusted by Claude Code", and this launch changes to the Terminal method. Orbit only reads `~/.claude.json`.
+- **Answering a session (Q7).** For a session Orbit launched in the background, select its status screen glass or **Open** in the glass panel. Orbit writes a temporary `.command` file that runs `claude attach <id>` and opens it. The **Terminal app** setting is Terminal (default) or iTerm. Other sessions cannot be attached.
+- **Stopping a session (Q8).** **Stop** in the glass panel runs `claude stop <id>` for sessions Orbit launched. The room gets no new key.
+- **Demo builds (Q10).** The web demo and demo builds keep the fake launch. The console opens there too and starts a demo session. The screen still says "demo".
+
+#### Plan
+
+1. **Rust: `launch.rs` (live build only).**
+   - Find `claude` (setting, then login shell, kept in memory).
+   - Check trust in `~/.claude.json` for the folder and its parents.
+   - Build the repository list from `agent_sessions` and the setting. Check that a folder is in a git repository.
+   - Table `agent_launches`: launch ID, task, project, repository, method, short ID, session ID, time. It gives the last repository per task and project, and the pending Terminal launches.
+2. **Rust: start, attach, and stop.**
+   - Background: run `claude --bg` with the options in the repository folder, read the short ID, get the full ID, and create the session at once as working with its task and a `launched` mark.
+   - Terminal: open the deep link with `open` and store the pending launch. The event reader assigns the first new session from that folder within 2 minutes.
+   - Attach: write a `.command` file and open it in the chosen terminal app. Stop: `claude stop <id>`.
+   - Save pasted images. Delete them when the session is removed.
+3. **Preferences in `model.rs`.** Launch method, permission mode, model, worktree, terminal app, Claude Code path, repositories, prompt templates, and console opening animation. Each has a default and checks.
+4. **Folder and file picker.** Add `tauri-plugin-dialog` and its permission.
+5. **Commands.** `agents_launch_options`, `agents_check_repo`, `agents_launch`, `agents_attach`, `agents_stop`, and `agents_save_paste`.
+6. **Launch console (`launch-console.js`, markup, and styles).**
+   - Task dropdown with search and filters. Repository dropdown with **Browse…** and the trust warning.
+   - Prompt box with templates. Attachment row with drop, paste, and **Browse…**. Per-launch options row.
+   - Live command line, LAUNCH, Cmd+Enter, Esc, and the error line.
+   - The grow animation from the screen position. The demo build starts a fake session.
+7. **`control-room.js`.**
+   - Selecting the launch screen opens the console.
+   - REPO and PROMPT cycle the real values. LAUNCH has the two-press guard. The launch panel is lit in the live app.
+   - A launched session's status screen glass attaches. After a launch, TRACK moves to the task.
+8. **`agents-view.js`.** **Open** and **Stop** in the glass panel for launched sessions. Settings tab rows for the new preferences.
+9. **Check from end to end in the live app.**
+   - Connect. Launch a background session with Haiku on a task in a trusted repository. See the craft leave the station and arrive on the planet. See its lines on a status screen.
+   - Attach from the status screen. Stop from the glass panel.
+   - Launch with the Terminal method and see the pending match.
+   - Select an untrusted folder and see the warning and the method change.
+   - Paste an image and drop a file. See the `@` lines in the command.
+   - Use the physical LAUNCH guard. Open the console in the web demo.
+   - Clean up the test sessions, disconnect, and check that `settings.json` is the same as before.
+
+Acceptance: from the console you pick a task, a repository, and a prompt, and one press starts a real Claude Code session. Its craft is on that task's planet within seconds, and you can open or stop it from Orbit.
 
 ### Settings
 
