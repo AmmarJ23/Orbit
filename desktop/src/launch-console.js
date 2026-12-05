@@ -74,10 +74,10 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
       const q = encodeURIComponent(text), cwd = encodeURIComponent(repo.path);
       return { text, command: `open 'claude-cli://open?cwd=${cwd}&q=${q}'` };
     }
-    const args = ['--bg', '-n', sessionName(task)];
+    // Same order as launch.rs: `--worktree [name]` must not sit before the prompt.
+    const args = ['--bg', ...(worktree ? ['--worktree'] : []), '-n', sessionName(task)];
     if (MODE_FLAGS[mode]) args.push('--permission-mode', MODE_FLAGS[mode]);
     if (model && model !== 'default') args.push('--model', model);
-    if (worktree) args.push('--worktree');
     args.push(text);
     return { text, command: `cd ${quote(repo.path)} && claude ${args.map(quote).join(' ')}` };
   }
@@ -297,7 +297,13 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
     } catch (error) { showError(String(error)); }
   }
 
-  // Prompt and templates.
+  // Prompt and templates. The webview may not show `confirm`, so the live app asks natively.
+  async function askReplace() {
+    const message = 'Replace your edited prompt with this template?';
+    if (!LIVE) return confirm(message);
+    const { ask } = await import('@tauri-apps/plugin-dialog');
+    return ask(message, { title: 'Orbit', kind: 'warning', okLabel: 'Replace', cancelLabel: 'Keep my prompt' });
+  }
   function fillPrompt() {
     const list = templates();
     form.template = Math.min(form.template, list.length - 1);
@@ -311,9 +317,9 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
       const chip = Object.assign(document.createElement('button'), { type: 'button', textContent: template.split('\n')[0].slice(0, 32) || `Template ${index + 1}` });
       chip.title = template;
       chip.setAttribute('aria-pressed', String(index === form.template));
-      chip.onclick = () => {
+      chip.onclick = async () => {
         if (index === form.template) return;
-        if (form.edited && !confirm('Replace your edited prompt with this template?')) return;
+        if (form.edited && !(await askReplace())) return;
         form.template = index;
         fillPrompt();
         drawTemplates();

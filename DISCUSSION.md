@@ -504,6 +504,26 @@ Decided in a design interview on 2026-12-05. In phase 3 you start Claude Code se
 - **Stopping a session (Q8).** **Stop** in the glass panel runs `claude stop <id>` for sessions Orbit launched. The room gets no new key.
 - **Demo builds (Q10).** The web demo and demo builds keep the fake launch. The console opens there too and starts a demo session. The screen still says "demo".
 
+- **Changed during implementation (2026-12-05).**
+  - The template placeholder `{ref}` was added. It gives `#26430` for Redmine and `CU-abc123` for ClickUp. The default template is now `Work on {ref}: {title}`, then `{url}`, because `#{id}` was wrong for ClickUp. The session name uses the same reference.
+  - **Launch permission mode** also has **Ask every time** (`--permission-mode manual`). Claude Code lists `manual` as a mode.
+  - `--worktree` comes right after `--bg`. It takes an optional name, so in the last position it would take the prompt.
+  - A path with a space is written as `@"path"`. A probe confirmed that Claude reads it with its file tools turned off.
+  - Terminal launches cannot pass the mode, the model, or `--worktree`. The console turns those options off for the Terminal method.
+  - The live app uses the native dialog to ask before a template replaces an edited prompt.
+  - If Orbit cannot read the full session ID after a background launch, it takes the newest unclaimed session in that repository since the launch. If there is none, it waits for the first new one.
+
+- **Live test (2026-12-05).** Tested in the release build with Claude Code connected:
+  - Background launch: task, repository, plan mode, Haiku, and an attached file. The session was linked to #26430 at once, and Claude replied with the secret word from the file.
+  - Status screen glass: opens `claude attach` in Terminal. The background session stays alive after the Terminal window closes.
+  - **Stop** in the glass panel: the session ends with the line "Stopped from Orbit".
+  - Untrusted folder through **Browse…**: the console shows the warning, changes to the Terminal method, and turns off the options.
+  - Terminal launch: Terminal opens interactive Claude with the prompt filled in. Claude shows "Prompt from an external link · review before pressing Enter".
+  - The physical LAUNCH guard: one press arms it and shows the command. It disarms after 4 s with no launch.
+  - Not tested: a pasted image, because the test would replace the clipboard.
+  - **Finding.** An interactive session sends no hook event until you press Enter. So the 2-minute pending window runs from the launch to your first prompt. In the test, Enter came after 79 s, and the session was linked. If you read the prompt for more than 2 minutes, the link is lost.
+  - **Finding.** If Orbit itself was started from a Claude Code shell, it passes on `CLAUDE_CODE_CHILD_SESSION`, and Terminal sessions say "Transcript saving is off". Orbit started from Finder does not have this.
+
 #### Plan
 
 1. **Rust: `launch.rs` (live build only).**

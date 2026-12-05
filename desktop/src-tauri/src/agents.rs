@@ -880,14 +880,35 @@ impl Agents {
                     inner.resolve(id, &snapshot.tasks);
                     inner.save(id);
                 }
-                // Hooks still report the session: its first event in this repository takes the task.
-                None => inner.pending.push(Pending {
-                    launch_id: request.launch_id.clone(),
-                    task_id: task.id.clone(),
-                    repo: repo.root.clone(),
-                    at,
-                    short_id: Some(short.clone()),
-                }),
+                // Orbit could not read the session ID. Hooks still report the session: take the
+                // newest unclaimed session that started in this repository since the launch, or
+                // else the first one that arrives.
+                None => {
+                    let claimed = inner
+                        .sessions
+                        .values()
+                        .filter(|s| s.pin.is_none() && s.started + 5_000 >= at)
+                        .filter(|s| inner.git.get(&s.cwd).and_then(|g| g.main.as_ref()) == Some(&repo.root))
+                        .max_by_key(|s| s.started)
+                        .map(|s| s.id.clone());
+                    match claimed {
+                        Some(id) => {
+                            let session = inner.sessions.get_mut(&id).unwrap();
+                            session.pin = Some(Pin { task: Some(task.id.clone()), manual: false });
+                            session.launched = Some(Launched { launch_id: request.launch_id.clone(), short_id: Some(short.clone()) });
+                            inner.resolve(&id, &snapshot.tasks);
+                            inner.save(&id);
+                            record(&inner, Some(&short), Some(&id));
+                        }
+                        None => inner.pending.push(Pending {
+                            launch_id: request.launch_id.clone(),
+                            task_id: task.id.clone(),
+                            repo: repo.root.clone(),
+                            at,
+                            short_id: Some(short.clone()),
+                        }),
+                    }
+                }
             }
         }
         self.publish();

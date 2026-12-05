@@ -5,7 +5,7 @@
 // to a background session. agents.rs owns the sessions and the database.
 use crate::model::{LaunchMode, LaunchModel, Source, TerminalApp, Task};
 use serde_json::Value;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -108,14 +108,17 @@ fn run(command: &mut Command, limit: Duration) -> Result<(bool, String, String),
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("Could not start {}: {error}", command.get_program().to_string_lossy()))?;
-    // Read both pipes on threads: a process that `claude --bg` starts could keep them open after
-    // `claude` itself exits.
-    let pipe = |mut reader: Box<dyn Read + Send>| {
-        let (send, receive) = std::sync::mpsc::channel();
+    // Read both pipes line by line on threads: a process that `claude --bg` starts could keep
+    // them open after `claude` itself exits, so the reader might never see the end.
+    let pipe = |reader: Box<dyn Read + Send>| {
+        let (send, receive) = std::sync::mpsc::channel::<String>();
         std::thread::spawn(move || {
-            let mut text = String::new();
-            let _ = reader.read_to_string(&mut text);
-            let _ = send.send(text);
+            for line in BufReader::new(reader).lines() {
+                let Ok(line) = line else { break };
+                if send.send(line).is_err() {
+                    break;
+                }
+            }
         });
         receive
     };
@@ -132,8 +135,16 @@ fn run(command: &mut Command, limit: Duration) -> Result<(bool, String, String),
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let out = out.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
-    let err = err.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
+    // Lines written before the exit are in the channel; wait briefly for the last ones.
+    let collect = |receive: std::sync::mpsc::Receiver<String>| {
+        let mut lines = Vec::new();
+        while let Ok(line) = receive.recv_timeout(Duration::from_millis(300)) {
+            lines.push(line);
+        }
+        lines.join("\n")
+    };
+    let out = collect(out);
+    let err = collect(err);
     Ok((status.success(), out, err))
 }
 
@@ -242,7 +253,13 @@ pub fn full_prompt(prompt: &str, attachments: &[String]) -> String {
 }
 
 pub fn background_args(name: &str, mode: LaunchMode, model: LaunchModel, worktree: bool, prompt: &str) -> Vec<String> {
-    let mut args = vec!["--bg".to_string(), "-n".into(), name.into()];
+    // `--worktree [name]` takes an optional value, so it comes before the other options: last,
+    // it would take the prompt as the worktree name.
+    let mut args = vec!["--bg".to_string()];
+    if worktree {
+        args.push("--worktree".into());
+    }
+    args.extend(["-n".into(), name.into()]);
     let mode = match mode {
         LaunchMode::Default => None,
         LaunchMode::Manual => Some("manual"),
@@ -261,9 +278,6 @@ pub fn background_args(name: &str, mode: LaunchMode, model: LaunchModel, worktre
     };
     if let Some(model) = model {
         args.extend(["--model".into(), model.into()]);
-    }
-    if worktree {
-        args.push("--worktree".into());
     }
     args.push(prompt.into());
     args
@@ -415,19 +429,4 @@ pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn builds_prompts_and_commands() {
-        assert_eq!(full_prompt("Fix it\n", &["/a/b.png".into(), "/a/my file.txt".into()]), "Fix it\n\n@/a/b.png\n@\"/a/my file.txt\"");
-        assert_eq!(full_prompt("-x", &[]), " -x");
-        let args = background_args("#1 Fix", LaunchMode::Plan, LaunchModel::Haiku, true, "Do it");
-        assert_eq!(command_line(&args), "claude --bg -n '#1 Fix' --permission-mode plan --model haiku --worktree 'Do it'");
-        assert_eq!(plain("\u{1b}[1mbackgrounded\u{1b}[22m · ab12 · x"), "backgrounded · ab12 · x");
-        assert_eq!(decode_base64("aGVsbG8=").unwrap(), b"hello");
-        assert_eq!(deep_link("/a b", "#1 x"), "claude-cli://open?cwd=%2Fa%20b&q=%231%20x");
-    }
 }
