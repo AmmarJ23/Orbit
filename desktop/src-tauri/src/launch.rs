@@ -337,18 +337,25 @@ pub fn lookup(claude: &Path, short_id: &str) -> Option<(String, String)> {
     None
 }
 
-// True when the background session has no turn running, so stopping it loses nothing.
-pub fn background_idle(claude: &Path, short_id: &str) -> bool {
+// Claude Code's own list of background sessions (`claude agents`), or None if it cannot be read.
+pub fn background_sessions(claude: &Path) -> Option<Vec<Value>> {
     let Ok((true, out, _)) = run(claude_command(claude).args(["agents", "--json", "--all"]), Duration::from_secs(10)) else {
-        return false;
+        return None;
     };
-    let Ok(Value::Array(list)) = serde_json::from_str::<Value>(&out) else { return false };
-    list.iter()
-        .find(|entry| entry.get("id").and_then(Value::as_str) == Some(short_id))
-        .is_some_and(|entry| {
-            entry.get("state").and_then(Value::as_str) != Some("working")
-                && entry.get("status").and_then(Value::as_str) != Some("busy")
-        })
+    match serde_json::from_str::<Value>(&out) {
+        Ok(Value::Array(list)) => Some(list),
+        _ => None,
+    }
+}
+// True when a `claude agents` entry has no turn running, so stopping it loses nothing.
+pub fn entry_idle(entry: &Value) -> bool {
+    entry.get("state").and_then(Value::as_str) != Some("working")
+        && entry.get("status").and_then(Value::as_str) != Some("busy")
+}
+pub fn background_idle(claude: &Path, short_id: &str) -> bool {
+    background_sessions(claude)
+        .and_then(|list| list.into_iter().find(|entry| entry.get("id").and_then(Value::as_str) == Some(short_id)))
+        .is_some_and(|entry| entry_idle(&entry))
 }
 
 fn encode(text: &str) -> String {
@@ -375,35 +382,68 @@ pub fn open_deep_link(folder: &str, prompt: &str) -> Result<(), String> {
 // import shows there too. (`code/new?folder=&q=` only fills in a new session's prompt, which you
 // must send yourself, so Orbit does not use it.)
 pub fn open_in_desktop(session_id: &str) -> Result<(), String> {
+    desktop_ready(session_id)?;
+    open_resume(session_id)
+}
+// Checks the ID and waits for the transcript. The desktop app refuses the import
+// ("transcript_missing") until Claude Code has written the session's transcript, which can come
+// a few seconds after `claude --bg` returns.
+pub fn desktop_ready(session_id: &str) -> Result<(), String> {
     if session_id.is_empty() || !session_id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
         return Err("This session has no valid ID.".into());
     }
-    // The desktop app refuses the import ("transcript_missing") until Claude Code has written
-    // the session's transcript, which can come a few seconds after `claude --bg` returns.
-    if !wait_for_transcript(session_id, Duration::from_secs(30)) {
-        return Err("Claude Code did not write the session's transcript in time.".into());
+    let until = Instant::now() + Duration::from_secs(30);
+    while transcript(session_id).is_none() {
+        if Instant::now() >= until {
+            return Err("Claude Code did not write the session's transcript in time.".into());
+        }
+        std::thread::sleep(Duration::from_millis(250));
     }
+    Ok(())
+}
+// Imports the session into the desktop app's sidebar under the same ID. The desktop app comes to
+// the front when it opens the link, even with `open -g`.
+pub fn open_resume(session_id: &str) -> Result<(), String> {
     open_link(&format!("claude://resume?session={session_id}"))
 }
 // Claude Code keeps each transcript at <config>/projects/<folder key>/<session id>.jsonl.
-fn wait_for_transcript(session_id: &str, timeout: Duration) -> bool {
+fn transcript(session_id: &str) -> Option<PathBuf> {
     let config = std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| expand("~/.claude"));
     let file = format!("{session_id}.jsonl");
-    let until = std::time::Instant::now() + timeout;
-    loop {
-        let found = std::fs::read_dir(config.join("projects"))
-            .map(|dirs| dirs.flatten().any(|dir| dir.path().join(&file).is_file()))
-            .unwrap_or(false);
-        if found {
-            return true;
+    std::fs::read_dir(config.join("projects"))
+        .ok()?
+        .flatten()
+        .map(|dir| dir.path().join(&file))
+        .find(|path| path.is_file())
+}
+// The text of Claude's last reply in a session's transcript. Orbit uses it when no hook reports
+// the session.
+pub fn last_reply(session_id: &str) -> Option<String> {
+    let text = std::fs::read_to_string(transcript(session_id)?).ok()?;
+    text.lines().rev().find_map(|line| {
+        let entry: Value = serde_json::from_str(line).ok()?;
+        if entry.get("type").and_then(Value::as_str) != Some("assistant") {
+            return None;
         }
-        if std::time::Instant::now() >= until {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
+        let parts = entry.pointer("/message/content")?.as_array()?;
+        let reply = parts
+            .iter()
+            .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let reply = reply.trim();
+        (!reply.is_empty()).then(|| reply.to_string())
+    })
+}
+// Brings Orbit's own app to the front through Launch Services, for when the window cannot take
+// the front itself. Does nothing outside an app bundle.
+pub fn activate_orbit() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let Some(bundle) = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")) else { return };
+    let _ = run(Command::new("/usr/bin/open").arg(bundle), Duration::from_secs(5));
 }
 fn open_link(link: &str) -> Result<(), String> {
     let (ok, _, err) = run(Command::new("/usr/bin/open").arg(link), Duration::from_secs(15))?;

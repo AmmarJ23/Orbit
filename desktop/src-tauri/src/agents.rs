@@ -237,6 +237,39 @@ struct Inner {
     attachments: PathBuf,
     // When Orbit last checked a desktop launch for handover (see `handover`).
     handover: HashMap<String, u64>,
+    focus: Focus,
+}
+
+// Orbit's main window, for a desktop launch that must not leave the Claude desktop app in front.
+#[derive(Clone)]
+pub struct Focus {
+    pub focused: Arc<dyn Fn() -> bool + Send + Sync>,
+    pub raise: Arc<dyn Fn() + Send + Sync>,
+}
+
+// Opens a launched session in the desktop app on its own thread (the transcript wait can take a
+// few seconds). The desktop app brings itself to the front when it opens the link. If Orbit was in
+// front just before, Orbit takes the front back, so the launch stays in the background.
+fn open_quietly(focus: &Focus, id: String) {
+    let focus = focus.clone();
+    std::thread::spawn(move || {
+        if launch::desktop_ready(&id).is_err() {
+            return;
+        }
+        let front = (focus.focused)();
+        if launch::open_resume(&id).is_err() || !front {
+            return;
+        }
+        let until = Instant::now() + Duration::from_secs(3);
+        while (focus.focused)() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        (focus.raise)();
+        std::thread::sleep(Duration::from_millis(300));
+        if !(focus.focused)() {
+            launch::activate_orbit();
+        }
+    });
 }
 
 pub struct Agents {
@@ -435,6 +468,7 @@ impl Agents {
         directory: &Path,
         host: Arc<Service>,
         emit: Arc<dyn Fn(Vec<SessionView>) + Send + Sync>,
+        focus: Focus,
     ) -> Result<Arc<Self>, String> {
         let db = Connection::open(directory.join("orbit.sqlite")).map_err(|_| STORAGE_ERROR)?;
         db.busy_timeout(Duration::from_secs(5)).map_err(|_| STORAGE_ERROR)?;
@@ -512,7 +546,7 @@ impl Agents {
             }
         }
         let agents = Arc::new(Self {
-            inner: Mutex::new(Inner { db, sessions, assignments, git: HashMap::new(), pending: Vec::new(), attachments, handover: HashMap::new() }),
+            inner: Mutex::new(Inner { db, sessions, assignments, git: HashMap::new(), pending: Vec::new(), attachments, handover: HashMap::new(), focus }),
             directory: directory.to_path_buf(),
             host,
             emit,
@@ -643,7 +677,59 @@ impl Agents {
             changed = true;
         }
         drop(inner);
-        changed | self.handover(&snapshot.preferences.agent_claude_path, now)
+        let claude_path = &snapshot.preferences.agent_claude_path;
+        changed |= self.poll_launched(claude_path, &rules, now);
+        changed | self.handover(claude_path, now)
+    }
+
+    // Hooks are the main source of session events, but Orbit can be disconnected from Claude
+    // Code, and a hook can be missed. For the background sessions it launched, Orbit also asks
+    // `claude agents`, so a finished turn shows as done and a desktop launch is handed over.
+    // Without hooks, Orbit takes the reply from the session's transcript.
+    fn poll_launched(&self, claude_path: &str, rules: &Rules, now: u64) -> bool {
+        let watched: Vec<(String, String)> = {
+            let inner = self.inner.lock().unwrap();
+            inner
+                .sessions
+                .values()
+                .filter(|s| s.state == AgentState::Working)
+                .filter_map(|s| Some((s.id.clone(), s.launched.as_ref()?.short_id.clone()?)))
+                .collect()
+        };
+        if watched.is_empty() {
+            return false;
+        }
+        let Ok(claude) = launch::find_claude(claude_path) else { return false };
+        let Some(list) = launch::background_sessions(&claude) else { return false };
+        let connected = is_connected(&read_settings().ok().flatten());
+        let mut inner = self.inner.lock().unwrap();
+        let mut changed = false;
+        for (id, short_id) in watched {
+            let Some(entry) = list.iter().find(|e| e.get("id").and_then(Value::as_str) == Some(short_id.as_str())) else {
+                continue;
+            };
+            let finished = matches!(entry.get("state").and_then(Value::as_str), Some("done" | "stopped"));
+            if !finished || !launch::entry_idle(entry) {
+                continue;
+            }
+            let Some(session) = inner.sessions.get_mut(&id) else { continue };
+            // With hooks, the Stop event can still be on its way: give it a few seconds.
+            if session.state != AgentState::Working || (connected && now.saturating_sub(session.updated) < 10_000) {
+                continue;
+            }
+            session.state = AgentState::Done;
+            session.subagents = 0;
+            session.asking = None;
+            session.updated = now;
+            if !connected && rules.keeps("done") {
+                if let Some(reply) = launch::last_reply(&id) {
+                    inner.append(&id, vec![("done", short(&reply, 200))], now);
+                }
+            }
+            inner.save(&id);
+            changed = true;
+        }
+        changed
     }
 
     // A desktop launch runs in the background and is open in the desktop app. When its turn ends,
@@ -945,6 +1031,10 @@ impl Agents {
                     }
                     session.pin = Some(Pin { task: Some(task.id.clone()), manual: false });
                     session.launched = Some(Launched { launch_id: request.launch_id.clone(), short_id: Some(short.clone()), desktop });
+                    // Without hooks no event reports the prompt (see `poll_launched`).
+                    if !connected && session.lines.is_empty() && Rules::from(&snapshot.preferences).keeps("prompt") {
+                        inner.append(id, vec![("prompt", self::short(&prompt, 200))], at);
+                    }
                     inner.resolve(id, &snapshot.tasks);
                     inner.save(id);
                 }
@@ -991,10 +1081,7 @@ impl Agents {
             match &session_id {
                 Some(id) => {
                     command.push_str(&format!(" && open 'claude://resume?session={id}'"));
-                    let id = id.clone();
-                    std::thread::spawn(move || {
-                        let _ = launch::open_in_desktop(&id);
-                    });
+                    open_quietly(&self.inner.lock().unwrap().focus, id.clone());
                 }
                 None => notice = Some("The session runs in the background. It opens in the desktop app when Orbit sees its first event.".into()),
             }
@@ -1333,10 +1420,7 @@ impl Inner {
                 session.pin = Some(Pin { task: Some(pending.task_id), manual: false });
                 session.launched = Some(Launched { launch_id: pending.launch_id, short_id: pending.short_id, desktop: pending.desktop });
                 if pending.desktop {
-                    let id = id.clone();
-                    std::thread::spawn(move || {
-                        let _ = launch::open_in_desktop(&id);
-                    });
+                    open_quietly(&self.focus, id.clone());
                 }
             }
         } else if prompt {

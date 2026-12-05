@@ -177,7 +177,10 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
     if (state.method === 'terminal') notes.push('Terminal launches open interactive Claude with your own defaults. You press Enter there.');
     if (state.method === 'desktop') notes.push('Starts at once in the background and opens in the Claude desktop app. When the first turn ends, Orbit stops the background process, so you continue in the desktop app.');
     if (methodForced) notes.push('Claude Code does not trust this folder yet, so this launch uses Terminal. Accept the trust prompt there once.');
-    if (LIVE && !options.connected) notes.push('Orbit is not connected to Claude Code, so it cannot follow this session. Connect in Settings → Agents.');
+    // Without hooks, Orbit asks Claude Code about the background sessions it launched (agents.rs, poll_launched).
+    if (LIVE && !options.connected) notes.push(state.method === 'terminal'
+      ? 'Orbit is not connected to Claude Code, so it cannot follow this session. Connect in Settings → Agents.'
+      : 'Orbit is not connected to Claude Code, so it shows only the prompt, the last reply, and when the turn ends. Connect in Settings → Agents for live tool lines.');
     els.note.textContent = notes.join(' ');
     els.note.hidden = !notes.length;
     els.command.textContent = plan(state).command || 'Choose a task and a repository.';
