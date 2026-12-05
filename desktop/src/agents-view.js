@@ -77,7 +77,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
     if (demo.some(session => session.id === id)) { demo = demo.filter(session => session.id !== id); saveDemo(); return; }
     if (LIVE) { real = await invoke('agents_ack', { id }).catch(() => real); combine(); }
   }
-  // Sessions Orbit launched in the background can be opened in a terminal and stopped.
+  // Sessions Orbit launched in the background can be opened (in a terminal or the desktop app) and stopped.
   // Both reject with the reason; the glass panel shows it, and the room shows it on its launch screen.
   const panelError = error => { $('agents-error').hidden = !error; $('agents-error').textContent = error ? String(error) : ''; };
   async function attach(id) {
@@ -140,7 +140,10 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
         actions.append(show);
       }
       if (session.shortId) {
-        for (const [label, run, tip] of [['Open', attach, 'Open this session in a terminal'], ['Stop', stop, 'Stop this background session']]) {
+        // Open moves a done session to the desktop app when Settings → Agents says so (agents.rs `attach`).
+        const toDesktop = session.state === 'done' && $('agent-open-in')?.value === 'desktop';
+        const openTip = toDesktop ? 'Move this session to the Claude desktop app' : 'Open this session in a terminal';
+        for (const [label, run, tip] of [['Open', attach, openTip], ['Stop', stop, 'Stop this background session']]) {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'quiet';
@@ -231,7 +234,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
     agentIgnored: event.target.value.split('\n').map(line => line.trim()).filter(Boolean).slice(0, 50).map(line => line.slice(0, 1024)),
   });
   // Launch settings (phase 3).
-  for (const [id, key] of [['agent-launch-method', 'agentLaunchMethod'], ['agent-launch-mode', 'agentLaunchMode'], ['agent-launch-model', 'agentLaunchModel'], ['agent-console-animation', 'agentConsoleAnimation'], ['agent-terminal-app', 'agentTerminalApp']]) {
+  for (const [id, key] of [['agent-launch-method', 'agentLaunchMethod'], ['agent-launch-mode', 'agentLaunchMode'], ['agent-launch-model', 'agentLaunchModel'], ['agent-console-animation', 'agentConsoleAnimation'], ['agent-terminal-app', 'agentTerminalApp'], ['agent-open-in', 'agentOpenIn']]) {
     $(id).onchange = event => onPreferences({ [key]: event.target.value });
   }
   $('agent-launch-worktree').onchange = event => onPreferences({ agentLaunchWorktree: event.target.checked });
@@ -312,6 +315,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       $('agent-launch-model').value = preferences.agentLaunchModel ?? 'default';
       $('agent-console-animation').value = preferences.agentConsoleAnimation ?? 'grow';
       $('agent-terminal-app').value = preferences.agentTerminalApp ?? 'terminal';
+      $('agent-open-in').value = preferences.agentOpenIn ?? 'terminal';
       $('agent-launch-worktree').checked = Boolean(preferences.agentLaunchWorktree);
       if (document.activeElement !== $('agent-claude-path')) $('agent-claude-path').value = preferences.agentClaudePath ?? '';
       if (document.activeElement !== $('agent-repositories')) $('agent-repositories').value = (preferences.agentRepositories ?? []).join('\n');

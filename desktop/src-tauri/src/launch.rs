@@ -337,6 +337,20 @@ pub fn lookup(claude: &Path, short_id: &str) -> Option<(String, String)> {
     None
 }
 
+// True when the background session has no turn running, so stopping it loses nothing.
+pub fn background_idle(claude: &Path, short_id: &str) -> bool {
+    let Ok((true, out, _)) = run(claude_command(claude).args(["agents", "--json", "--all"]), Duration::from_secs(10)) else {
+        return false;
+    };
+    let Ok(Value::Array(list)) = serde_json::from_str::<Value>(&out) else { return false };
+    list.iter()
+        .find(|entry| entry.get("id").and_then(Value::as_str) == Some(short_id))
+        .is_some_and(|entry| {
+            entry.get("state").and_then(Value::as_str) != Some("working")
+                && entry.get("status").and_then(Value::as_str) != Some("busy")
+        })
+}
+
 fn encode(text: &str) -> String {
     let mut out = String::new();
     for byte in text.bytes() {
@@ -352,11 +366,51 @@ pub fn deep_link(folder: &str, prompt: &str) -> String {
     format!("claude-cli://open?cwd={}&q={}", encode(folder), encode(prompt))
 }
 pub fn open_deep_link(folder: &str, prompt: &str) -> Result<(), String> {
-    let (ok, _, err) = run(Command::new("/usr/bin/open").arg(deep_link(folder, prompt)), Duration::from_secs(15))?;
+    open_link(&deep_link(folder, prompt))
+}
+
+// The Claude desktop app's own links (its `claude://` handler, not documented).
+// `resume` imports a Claude Code session into the desktop app's sidebar under the same ID and
+// opens it there. The desktop app reads the session's transcript, so output written after the
+// import shows there too. (`code/new?folder=&q=` only fills in a new session's prompt, which you
+// must send yourself, so Orbit does not use it.)
+pub fn open_in_desktop(session_id: &str) -> Result<(), String> {
+    if session_id.is_empty() || !session_id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        return Err("This session has no valid ID.".into());
+    }
+    // The desktop app refuses the import ("transcript_missing") until Claude Code has written
+    // the session's transcript, which can come a few seconds after `claude --bg` returns.
+    if !wait_for_transcript(session_id, Duration::from_secs(30)) {
+        return Err("Claude Code did not write the session's transcript in time.".into());
+    }
+    open_link(&format!("claude://resume?session={session_id}"))
+}
+// Claude Code keeps each transcript at <config>/projects/<folder key>/<session id>.jsonl.
+fn wait_for_transcript(session_id: &str, timeout: Duration) -> bool {
+    let config = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| expand("~/.claude"));
+    let file = format!("{session_id}.jsonl");
+    let until = std::time::Instant::now() + timeout;
+    loop {
+        let found = std::fs::read_dir(config.join("projects"))
+            .map(|dirs| dirs.flatten().any(|dir| dir.path().join(&file).is_file()))
+            .unwrap_or(false);
+        if found {
+            return true;
+        }
+        if std::time::Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+fn open_link(link: &str) -> Result<(), String> {
+    let (ok, _, err) = run(Command::new("/usr/bin/open").arg(link), Duration::from_secs(15))?;
     if ok {
         Ok(())
     } else {
-        Err(format!("macOS could not open the Claude Code link. {}", err.trim()))
+        Err(format!("macOS could not open the Claude link. {}", err.trim()))
     }
 }
 

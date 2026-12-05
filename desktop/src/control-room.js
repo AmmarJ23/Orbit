@@ -1080,7 +1080,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     ctx.textAlign = 'right';
     ctx.fillStyle = INK.faint;
     const state = launcher.panel(targetId);
-    ctx.fillText(state.demo ? 'demo' : state.method === 'terminal' ? 'terminal' : 'background', W - 30, 48);
+    ctx.fillText(state.demo ? 'demo' : state.method === 'desktop' ? 'desktop app' : state.method, W - 30, 48);
     ctx.textAlign = 'left';
     ctx.strokeStyle = INK.rule;
     ctx.beginPath(); ctx.moveTo(30, 72); ctx.lineTo(W - 30, 72); ctx.stroke();
@@ -1118,7 +1118,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     if (state.armed) footer = state.command;
     else if (notice) { footer = notice; ctx.fillStyle = STATE.failed.colour; }
     else if (last && !last.ok && ago < 30) { footer = `✗ ${last.error}`; ctx.fillStyle = STATE.failed.colour; }
-    else if (last?.ok && ago < 120) footer = `✓ Launched “${last.title}” · ${ago}s ago${last.tracked === false ? ' · not tracked' : last.method === 'terminal' ? ' · press Enter in the terminal' : ''}`;
+    else if (last?.ok && last.notice && ago < 30) footer = `! ${last.notice}`;
+    else if (last?.ok && ago < 120) footer = `✓ Launched “${last.title}” · ${ago}s ago${last.tracked === false ? ' · not tracked' : last.method === 'terminal' ? ' · press Enter in the terminal' : last.method === 'desktop' ? ' · open in the desktop app' : ''}`;
     else if (state.note) footer = state.note;
     ctx.fillText(clip(ctx, footer, W - 60), 30, 366);
     scanlines(ctx, W, H);

@@ -209,13 +209,13 @@
       <p class="note" id="agent-ignored-note">One folder per line. Orbit leaves out sessions that run inside these folders.</p>
     </div>
     <h3 class="settings-sub">Launch</h3>
-    <div class="pair"><label for="agent-launch-method">Launch method<select id="agent-launch-method"><option value="background">Background</option><option value="terminal">Terminal</option></select></label><label for="agent-launch-mode">Permission mode<select id="agent-launch-mode"><option value="default">Your Claude Code default</option><option value="manual">Ask every time</option><option value="plan">Plan</option><option value="accept-edits">Accept edits</option><option value="auto">Auto</option></select></label></div>
-    <p class="note" id="agent-launch-method-note">Background starts the session with no window. Terminal opens interactive Claude with the prompt filled in, and you press Enter.</p>
+    <div class="pair"><label for="agent-launch-method">Launch method<select id="agent-launch-method"><option value="background">Background</option><option value="terminal">Terminal</option><option value="desktop">Claude desktop app</option></select></label><label for="agent-launch-mode">Permission mode<select id="agent-launch-mode"><option value="default">Your Claude Code default</option><option value="manual">Ask every time</option><option value="plan">Plan</option><option value="accept-edits">Accept edits</option><option value="auto">Auto</option></select></label></div>
+    <p class="note" id="agent-launch-method-note">Background starts the session with no window. Terminal opens interactive Claude with the prompt filled in, and you press Enter. Claude desktop app starts like Background and opens the session in the desktop app. When the first turn ends, Orbit stops the background process, so you continue there.</p>
     <div class="pair"><label for="agent-launch-model">Model<select id="agent-launch-model"><option value="default">Your default</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select></label><label for="agent-console-animation">Console opening<select id="agent-console-animation"><option value="grow">Grow from the screen</option><option value="none">None</option></select></label></div>
     <label class="check"><input id="agent-launch-worktree" type="checkbox"> New worktree per launch</label>
     <div id="agent-launch-live" hidden>
-      <label for="agent-terminal-app">Terminal app<select id="agent-terminal-app"><option value="terminal">Terminal</option><option value="iterm">iTerm</option></select></label>
-      <p class="note" id="agent-terminal-app-note">Open on a session Orbit started runs <code>claude attach</code> in this app.</p>
+      <div class="pair"><label for="agent-open-in">Open sessions in<select id="agent-open-in" aria-describedby="agent-terminal-app-note"><option value="terminal">A terminal</option><option value="desktop">Claude desktop app</option></select></label><label for="agent-terminal-app">Terminal app<select id="agent-terminal-app"><option value="terminal">Terminal</option><option value="iterm">iTerm</option></select></label></div>
+      <p class="note" id="agent-terminal-app-note">Open on a session Orbit started in the background runs <code>claude attach</code> in the terminal app. With Claude desktop app, a finished session moves there: Orbit stops its background process, and the desktop app continues it. A session that is still working opens in the terminal.</p>
       <label for="agent-claude-path">Claude Code path<input id="agent-claude-path" type="text" spellcheck="false" placeholder="Found through your login shell" aria-describedby="agent-claude-path-note"></label>
       <p class="note" id="agent-claude-path-note">Leave empty to find <code>claude</code> through your login shell.</p>
       <label for="agent-repositories">Repositories<textarea id="agent-repositories" rows="3" spellcheck="false" placeholder="~/Documents/my-repo" aria-describedby="agent-repositories-note"></textarea></label>
@@ -372,7 +372,7 @@
       </div>
     </div>
     <div class="lc-options">
-      <label>method<select id="launch-method"><option value="background">background</option><option value="terminal">terminal</option></select></label>
+      <label>method<select id="launch-method"><option value="background">background</option><option value="terminal">terminal</option><option value="desktop">desktop app</option></select></label>
       <label>mode<select id="launch-perm"><option value="default">default</option><option value="manual">ask every time</option><option value="plan">plan</option><option value="accept-edits">accept edits</option><option value="auto">auto</option></select></label>
       <label>model<select id="launch-model"><option value="default">default</option><option value="opus">opus</option><option value="sonnet">sonnet</option><option value="haiku">haiku</option></select></label>
       <label class="lc-check"><input id="launch-worktree" type="checkbox"> worktree</label>

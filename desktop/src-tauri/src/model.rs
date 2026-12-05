@@ -265,6 +265,8 @@ pub enum LaunchMethod {
     #[default]
     Background,
     Terminal,
+    // A new session in the Claude desktop app, through its `claude://code/new` link.
+    Desktop,
 }
 // `--permission-mode`; Default passes no flag, so Claude Code's own default applies.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -292,6 +294,15 @@ pub enum TerminalApp {
     #[default]
     Terminal,
     Iterm,
+}
+// Where Open sends a background session Orbit launched: a terminal (`claude attach`) or the
+// Claude desktop app (`claude://resume`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OpenIn {
+    #[default]
+    Terminal,
+    Desktop,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -380,6 +391,7 @@ pub struct Preferences {
     pub agent_launch_model: LaunchModel,
     pub agent_launch_worktree: bool,
     pub agent_terminal_app: TerminalApp,
+    pub agent_open_in: OpenIn,
     // Empty: Orbit finds `claude` through your login shell.
     pub agent_claude_path: String,
     pub agent_repositories: Vec<String>,
@@ -465,6 +477,8 @@ struct StoredPreferences {
     #[serde(default)]
     agent_terminal_app: TerminalApp,
     #[serde(default)]
+    agent_open_in: OpenIn,
+    #[serde(default)]
     agent_claude_path: String,
     #[serde(default)]
     agent_repositories: Vec<String>,
@@ -517,6 +531,7 @@ impl From<StoredPreferences> for Preferences {
             agent_launch_model: stored.agent_launch_model,
             agent_launch_worktree: stored.agent_launch_worktree,
             agent_terminal_app: stored.agent_terminal_app,
+            agent_open_in: stored.agent_open_in,
             agent_claude_path: stored.agent_claude_path,
             agent_repositories: stored.agent_repositories,
             agent_templates: stored.agent_templates,
@@ -567,6 +582,7 @@ impl Default for Preferences {
             agent_launch_model: LaunchModel::Default,
             agent_launch_worktree: false,
             agent_terminal_app: TerminalApp::Terminal,
+            agent_open_in: OpenIn::Terminal,
             agent_claude_path: String::new(),
             agent_repositories: Vec::new(),
             agent_templates: default_templates(),

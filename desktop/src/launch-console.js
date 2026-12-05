@@ -79,7 +79,9 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
     if (MODE_FLAGS[mode]) args.push('--permission-mode', MODE_FLAGS[mode]);
     if (model && model !== 'default') args.push('--model', model);
     args.push(text);
-    return { text, command: `cd ${quote(repo.path)} && claude ${args.map(quote).join(' ')}` };
+    // The desktop app method also imports the session into the Claude desktop app (agents.rs).
+    const open = method === 'desktop' ? " && open 'claude://resume?session=…'" : '';
+    return { text, command: `cd ${quote(repo.path)} && claude ${args.map(quote).join(' ')}${open}` };
   }
 
   async function start(request, task) {
@@ -104,7 +106,8 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
     const repo = repos.length ? repos[quick.repo % repos.length] : null;
     const list = templates();
     const template = list[quick.template % list.length];
-    const method = repo && !repo.trusted ? 'terminal' : (preferences.agentLaunchMethod ?? 'background');
+    const preferred = preferences.agentLaunchMethod ?? 'background';
+    const method = repo && !repo.trusted ? 'terminal' : preferred;
     const { command } = plan({ task, repo, prompt: fillTemplate(template, task), files: [], method, mode: preferences.agentLaunchMode, model: preferences.agentLaunchModel, worktree: preferences.agentLaunchWorktree });
     const armed = quick.armed > performance.now();
     let note = null;
@@ -133,7 +136,7 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
         launchId: newId(), repo: state.repo.path, repoName: state.repo.name, prompt: fillTemplate(list[quick.template % list.length], state.task), attachments: [],
         method: state.method, mode: preferences.agentLaunchMode ?? 'default', model: preferences.agentLaunchModel ?? 'default', worktree: Boolean(preferences.agentLaunchWorktree),
       }, state.task);
-      quick.last = { ok: true, title: state.task.title, at: performance.now(), tracked: result.tracked, method: result.method };
+      quick.last = { ok: true, title: state.task.title, at: performance.now(), tracked: result.tracked, method: result.method, notice: result.notice };
     } catch (error) {
       quick.last = { ok: false, error: String(error), at: performance.now() };
     } finally { quick.busy = false; }
@@ -168,10 +171,11 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
   }
   function update() {
     const state = current();
-    const terminal = state.method === 'terminal';
-    for (const control of [els.mode, els.model, els.worktree]) control.disabled = terminal;
+    // A Terminal launch only fills in the prompt, so the options do not apply.
+    for (const control of [els.mode, els.model, els.worktree]) control.disabled = state.method === 'terminal';
     const notes = [];
-    if (terminal) notes.push('Terminal launches open interactive Claude with your own defaults. You press Enter there.');
+    if (state.method === 'terminal') notes.push('Terminal launches open interactive Claude with your own defaults. You press Enter there.');
+    if (state.method === 'desktop') notes.push('Starts at once in the background and opens in the Claude desktop app. When the first turn ends, Orbit stops the background process, so you continue in the desktop app.');
     if (methodForced) notes.push('Claude Code does not trust this folder yet, so this launch uses Terminal. Accept the trust prompt there once.');
     if (LIVE && !options.connected) notes.push('Orbit is not connected to Claude Code, so it cannot follow this session. Connect in Settings → Agents.');
     els.note.textContent = notes.join(' ');
@@ -250,7 +254,8 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
     const untrusted = form.repo && !form.repo.trusted;
     els.trust.hidden = !untrusted;
     els.trust.textContent = untrusted ? 'not trusted by Claude Code' : '';
-    // Q23: an untrusted folder launches through Terminal, where Claude asks you to trust it.
+    // Q23: background and desktop app launches need a trusted folder, so an untrusted one
+    // launches through Terminal, where Claude asks you to trust it.
     if (untrusted && els.method.value !== 'terminal') { els.method.value = 'terminal'; methodForced = true; }
     else if (!untrusted && methodForced) { els.method.value = preferences.agentLaunchMethod ?? 'background'; methodForced = false; }
   }
@@ -472,7 +477,7 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
         launchId: form.launchId, repo: state.repo.path, repoName: state.repo.name, prompt: state.prompt, attachments: state.files.map(file => file.path),
         method: state.method, mode: state.mode, model: state.model, worktree: state.worktree,
       }, state.task);
-      quick.last = { ok: true, title: state.task.title, at: performance.now(), tracked: result.tracked, method: result.method };
+      quick.last = { ok: true, title: state.task.title, at: performance.now(), tracked: result.tracked, method: result.method, notice: result.notice };
       form.launchId = newId();
       form.files = [];
       form.edited = false;
