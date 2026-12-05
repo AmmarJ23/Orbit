@@ -16,6 +16,7 @@ import { createPlanetNotes } from './planet-notes.js';
 import { createAgents } from './agents.js';
 import { createControlRoom } from './control-room.js';
 import { createAgentsView, stateNames as agentStateNames } from './agents-view.js';
+import { createLaunchConsole } from './launch-console.js';
 
 const DEMO = import.meta.env.VITE_ORBIT_DEMO === 'true';
 document.body.dataset.mode = DEMO ? 'demo' : 'live';
@@ -444,13 +445,19 @@ const controlRoom = createControlRoom({
   scene, camera, station, centre: systemCentres.active, glowTexture: radialSprite('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), anchorOf: taskAnchor,
   // The planets the planet screen can track: active tasks that have a planet in the system.
   targets: () => latestTasks.filter(task => taskPlanets.get(task.id)?.visible && taskPlanets.get(task.id).userData.status !== 'completed').map(task => ({ id: task.id, title: task.title })),
-  onLaunch: launch => agentsView.launch(launch),
+  // The launch console is created with the agents view, below; the room asks it only once shown.
+  launcher: {
+    panel: id => launchConsole?.panel(id) ?? { ready: false, demo: DEMO || !desktop, templates: 1 },
+    cycle: (kind, id) => launchConsole?.cycle(kind, id),
+    press: id => launchConsole?.press(id) ?? Promise.resolve(),
+    open: id => launchConsole?.open(id),
+  },
   onAck: id => agentsView.ack(id),
   onAssign: (id, taskId) => agentsView.assign(id, taskId),
+  onAttach: id => agentsView.attach(id),
   transcript: id => agentsView.transcript(id),
-  // The live app tracks real sessions; its launch panel waits for phase 3.
-  live: !DEMO && desktop,
 });
+let launchConsole = null;
 let agentRoom = 'room';
 let inRoom = false;
 const roomVeil = Object.assign(document.createElement('div'), { className: 'room-veil' });
@@ -951,6 +958,7 @@ function updateRoomFlight(delta) {
 let pendingFocus = null;
 // Room mode: fly to just outside the module, fade, and stand inside. Panel mode: the glass list.
 function enterControlRoom() {
+  launchConsole.refresh();
   const go = () => {
     roomReturn ??= { target: controls.target.clone(), position: camera.position.clone() };
     if (agentRoom === 'room') {
@@ -1346,6 +1354,7 @@ function applySnapshot(snapshot, { settle, animate }) {
   agentRoom = preferences.agentRoom === 'panel' ? 'panel' : 'room';
   controlRoom.setLights(preferences.agentRoomLights ?? 'amber');
   agentsView.render(snapshot);
+  launchConsole.render(snapshot);
   agents.apply(agentsView.sessions, { settle });
   controlRoom.setSessions(agentsView.sessions, taskTitle);
   probeCallout.render(snapshot);
@@ -1374,6 +1383,12 @@ const agentsView = createAgentsView({
   onSessions: sessions => { agents.apply(sessions); controlRoom.setSessions(sessions, taskTitle); },
   onPreferences: patch => controller.savePreferences(patch),
   focusTask, setView,
+});
+launchConsole = createLaunchConsole({
+  agentsView,
+  track: id => controlRoom.setTarget(id),
+  launchRect: () => controlRoom.launchRect(),
+  openAgentSettings: () => { openSettings(); $('agents-settings-tab').click(); $('agent-claude-path').focus(); },
 });
 notesView = createNotesView({ controller: () => controller, focusTask, setView });
 const probeCallout = createProbeCallout({ controller: () => controller, focusTask, openNote: id => notesView.openNote(id) });

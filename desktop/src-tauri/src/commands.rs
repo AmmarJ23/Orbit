@@ -211,3 +211,51 @@ pub async fn agents_transcript(
     let a = agents(&state)?;
     blocking(move || Ok(a.transcript(&id))).await
 }
+
+// Starting sessions from the launch console (agents.rs and launch.rs).
+#[tauri::command]
+pub async fn agents_launch_options(
+    state: tauri::State<'_, AgentsState>,
+) -> Result<crate::agents::LaunchOptions, String> {
+    let a = agents(&state)?;
+    blocking(move || Ok(a.launch_options())).await
+}
+#[tauri::command]
+pub async fn agents_check_repo(
+    path: String,
+    state: tauri::State<'_, AgentsState>,
+) -> Result<crate::agents::RepoInfo, String> {
+    let a = agents(&state)?;
+    blocking(move || a.check_repo(&path)).await
+}
+#[tauri::command]
+pub async fn agents_launch(
+    request: crate::agents::LaunchRequest,
+    state: tauri::State<'_, AgentsState>,
+) -> Result<crate::agents::LaunchResult, String> {
+    let a = agents(&state)?;
+    blocking(move || a.launch(request)).await
+}
+#[tauri::command]
+pub async fn agents_attach(id: String, state: tauri::State<'_, AgentsState>) -> Result<(), String> {
+    let a = agents(&state)?;
+    blocking(move || a.attach(&id)).await
+}
+#[tauri::command]
+pub async fn agents_stop(
+    id: String,
+    state: tauri::State<'_, AgentsState>,
+) -> Result<Vec<crate::agents::SessionView>, String> {
+    let a = agents(&state)?;
+    blocking(move || a.stop_session(&id)).await
+}
+#[tauri::command]
+pub async fn agents_save_paste(
+    launch_id: String,
+    data: String,
+    extension: String,
+    state: tauri::State<'_, AgentsState>,
+) -> Result<String, String> {
+    let a = agents(&state)?;
+    blocking(move || a.save_paste(&launch_id, &data, &extension)).await
+}

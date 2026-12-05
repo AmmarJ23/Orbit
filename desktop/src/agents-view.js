@@ -77,6 +77,17 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
     if (demo.some(session => session.id === id)) { demo = demo.filter(session => session.id !== id); saveDemo(); return; }
     if (LIVE) { real = await invoke('agents_ack', { id }).catch(() => real); combine(); }
   }
+  // Sessions Orbit launched in the background can be opened in a terminal and stopped.
+  // Both reject with the reason; the glass panel shows it, and the room shows it on its launch screen.
+  const panelError = error => { $('agents-error').hidden = !error; $('agents-error').textContent = error ? String(error) : ''; };
+  async function attach(id) {
+    if (!LIVE) return;
+    try { await invoke('agents_attach', { id }); panelError(null); } catch (error) { panelError(error); throw error; }
+  }
+  async function stop(id) {
+    if (!LIVE) return;
+    try { real = await invoke('agents_stop', { id }); panelError(null); combine(); } catch (error) { panelError(error); throw error; }
+  }
   async function assign(id, taskId) {
     const fake = demo.find(session => session.id === id);
     if (fake) { fake.taskId = taskId; saveDemo(); return; }
@@ -127,6 +138,17 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
         show.textContent = 'Show planet';
         show.onclick = () => { setView('overview'); focusTask(session.taskId); };
         actions.append(show);
+      }
+      if (session.shortId) {
+        for (const [label, run, tip] of [['Open', attach, 'Open this session in a terminal'], ['Stop', stop, 'Stop this background session']]) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'quiet';
+          button.textContent = label;
+          button.title = tip;
+          button.onclick = () => run(session.id).catch(() => {});
+          actions.append(button);
+        }
       }
       if (session.state !== 'working') {
         const dismiss = document.createElement('button');
@@ -208,6 +230,21 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
   $('agent-ignored').onchange = event => onPreferences({
     agentIgnored: event.target.value.split('\n').map(line => line.trim()).filter(Boolean).slice(0, 50).map(line => line.slice(0, 1024)),
   });
+  // Launch settings (phase 3).
+  for (const [id, key] of [['agent-launch-method', 'agentLaunchMethod'], ['agent-launch-mode', 'agentLaunchMode'], ['agent-launch-model', 'agentLaunchModel'], ['agent-console-animation', 'agentConsoleAnimation'], ['agent-terminal-app', 'agentTerminalApp']]) {
+    $(id).onchange = event => onPreferences({ [key]: event.target.value });
+  }
+  $('agent-launch-worktree').onchange = event => onPreferences({ agentLaunchWorktree: event.target.checked });
+  $('agent-claude-path').onchange = event => onPreferences({ agentClaudePath: event.target.value.trim().slice(0, 1024) });
+  $('agent-repositories').onchange = event => onPreferences({
+    agentRepositories: event.target.value.split('\n').map(line => line.trim()).filter(Boolean).slice(0, 50).map(line => line.slice(0, 1024)),
+  });
+  const splitTemplates = text => text.split(/\n---[ \t]*(?:\n|$)/).map(t => t.trim()).filter(Boolean).slice(0, 20).map(t => t.slice(0, 8000));
+  $('agent-templates').onchange = event => {
+    const list = splitTemplates(event.target.value);
+    if (list.length) onPreferences({ agentTemplates: list });
+  };
+  $('agent-launch-live').hidden = !LIVE;
 
   // Claude Code connection: Orbit shows the settings.json change before it writes it.
   function showStatus(status) {
@@ -270,6 +307,15 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       $('agent-gone-minutes').value = preferences.agentGoneMinutes ?? 120;
       $('agent-silence-minutes').value = preferences.agentSilenceMinutes ?? 10;
       if (document.activeElement !== $('agent-ignored')) $('agent-ignored').value = (preferences.agentIgnored ?? []).join('\n');
+      $('agent-launch-method').value = preferences.agentLaunchMethod ?? 'background';
+      $('agent-launch-mode').value = preferences.agentLaunchMode ?? 'default';
+      $('agent-launch-model').value = preferences.agentLaunchModel ?? 'default';
+      $('agent-console-animation').value = preferences.agentConsoleAnimation ?? 'grow';
+      $('agent-terminal-app').value = preferences.agentTerminalApp ?? 'terminal';
+      $('agent-launch-worktree').checked = Boolean(preferences.agentLaunchWorktree);
+      if (document.activeElement !== $('agent-claude-path')) $('agent-claude-path').value = preferences.agentClaudePath ?? '';
+      if (document.activeElement !== $('agent-repositories')) $('agent-repositories').value = (preferences.agentRepositories ?? []).join('\n');
+      if (document.activeElement !== $('agent-templates')) $('agent-templates').value = (preferences.agentTemplates ?? []).join('\n---\n');
       rebuild();
     },
     setOpen(value, panel = true) {
@@ -278,7 +324,9 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       if (value) drawRoom(); else highlighted = null;
     },
     highlight(id) { highlighted = id; drawRoom(); },
-    launch, ack, assign,
+    launch, ack, assign, attach, stop,
+    // Sessions returned by a launch, before the next `orbit://agents` event.
+    receive(list) { if (Array.isArray(list)) { real = list; combine(); } },
     // Every stored line of a real session, for the room's LOG key; demo sessions use their own.
     transcript: id => LIVE && real.some(session => session.id === id) ? invoke('agents_transcript', { id }).catch(() => null) : Promise.resolve(null),
     live: LIVE,

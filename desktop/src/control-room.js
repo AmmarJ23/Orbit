@@ -33,8 +33,6 @@ const SPINNER = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '
 const VERBS = ['Thinking', 'Reading', 'Pondering', 'Tracing', 'Weighing', 'Drafting'];
 const FONT = '"SF Mono", Menlo, "JetBrains Mono", ui-monospace, monospace';
 const INK = { text: '#eef1f6', dim: '#a9b3c4', faint: '#7f8aa0', rule: '#34405a', panel: '#141c29', prompt: '#202a3a' };
-const PROMPTS = ['Investigate the timeout', 'Draft a fix', 'Write the tests', 'Review the diff', 'Plan the rollout', 'Trace the sync bug'];
-const REPOS = ['mypatil-web', 'orbit', 'gates-tradie-online', 'mypatil-api'];
 
 // Demo transcripts. Phase 2 replaces these with real hook events.
 const TOOL_POOL = [
@@ -79,7 +77,7 @@ function canvasTexture(width, height, draw, repeat) {
   return texture;
 }
 
-export function createControlRoom({ scene, camera, station, centre, glowTexture, targets, anchorOf, onLaunch, onAck, onAssign, transcript, live = false }) {
+export function createControlRoom({ scene, camera, station, centre, glowTexture, targets, anchorOf, launcher, onAck, onAssign, onAttach, transcript }) {
   const room = new THREE.Group();
   room.visible = false;
   scene.add(room);
@@ -798,7 +796,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   launchButton.userData.action = { type: 'key', key: 'launch' };
   keys.push(launchButton);
   launchUnit.add(launchButtonBox, launchButton);
-  const launchState = { prompt: 0, repo: 0, last: null, flash: 0 };
+  const launchState = { flash: 0, notice: null };
 
   const fill = new THREE.PointLight(0xc4d8ff, 1.6, 0.42, 1);
   fill.position.set(0, 2.1 * S, 0.3 * S);
@@ -1049,7 +1047,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     ctx.font = `21px ${FONT}`;
     const here = target ? sessions.filter(session => session.taskId === target.id) : [];
     let x = 26;
-    if (!here.length) { ctx.fillStyle = INK.faint; ctx.fillText(target ? (live ? 'No agents here' : 'No agents here · launch one below') : '', x, H - 24); }
+    if (!here.length) { ctx.fillStyle = INK.faint; ctx.fillText(target ? 'No agents here · launch one below' : '', x, H - 24); }
     for (const state of Object.keys(STATE)) {
       const n = here.filter(session => session.state === state).length;
       if (!n) continue;
@@ -1081,14 +1079,15 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     ctx.font = `18px ${FONT}`;
     ctx.textAlign = 'right';
     ctx.fillStyle = INK.faint;
-    ctx.fillText(live ? 'phase 3' : 'demo', W - 30, 48);
+    const state = launcher.panel(targetId);
+    ctx.fillText(state.demo ? 'demo' : state.method === 'terminal' ? 'terminal' : 'background', W - 30, 48);
     ctx.textAlign = 'left';
     ctx.strokeStyle = INK.rule;
     ctx.beginPath(); ctx.moveTo(30, 72); ctx.lineTo(W - 30, 72); ctx.stroke();
-    const rows = [['planet', target ? `◆ ${target.title}` : 'Choose a planet above'], ['repo', `${REPOS[launchState.repo]}  ↻`], ['prompt', `> ${PROMPTS[launchState.prompt]}${Math.floor(time * 2) % 2 ? '▌' : ' '}`]];
+    const repo = state.repo ? `${state.repo.name}${state.repo.trusted ? '' : ' · not trusted'}  ↻` : 'No repository';
+    const prompt = `> ${state.prompt || '…'}${state.templates > 1 ? '  ↻' : ''}${Math.floor(time * 2) % 2 ? '▌' : ' '}`;
+    const rows = [['planet', target ? `◆ ${target.title}` : 'Choose a planet above'], ['repo', repo], ['prompt', prompt]];
     ctx.font = `22px ${FONT}`;
-    // In the live app the panel is unlit until phase 3 starts real sessions.
-    ctx.globalAlpha = live ? 0.35 : 1;
     rows.forEach(([label, value], i) => {
       const y = 118 + i * 46;
       ctx.fillStyle = INK.faint;
@@ -1096,23 +1095,32 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       ctx.fillStyle = i === 2 ? INK.text : INK.dim;
       ctx.fillText(clip(ctx, value, W - 180), 150, y);
     });
-    // The button: an outlined key that fills for a moment after a launch.
-    const ready = Boolean(target) && !live;
-    ctx.globalAlpha = ready ? 1 : 0.4;
-    ctx.fillStyle = launchState.flash > 0 ? CLAUDE : 'rgba(217,119,87,0.16)';
+    // The button: an outlined key. Armed, it blinks and asks for the second press.
+    const blink = state.armed && Math.floor(time * 4) % 2 === 0;
+    const lit = launchState.flash > 0 || blink;
+    ctx.globalAlpha = state.ready || state.busy ? 1 : 0.4;
+    ctx.fillStyle = lit ? CLAUDE : 'rgba(217,119,87,0.16)';
     ctx.strokeStyle = CLAUDE;
     ctx.lineWidth = 3;
     ctx.beginPath(); ctx.roundRect(30, 262, W - 60, 64, 12); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = launchState.flash > 0 ? '#1a1310' : CLAUDE;
+    ctx.fillStyle = lit ? '#1a1310' : CLAUDE;
     ctx.font = `bold 26px ${FONT}`;
     ctx.textAlign = 'center';
-    ctx.fillText('⏎  LAUNCH', W / 2, 303);
+    ctx.fillText(state.busy ? 'STARTING…' : state.armed ? 'PRESS AGAIN TO LAUNCH' : '⏎  LAUNCH', W / 2, 303);
     ctx.textAlign = 'left';
     ctx.globalAlpha = 1;
     ctx.font = `18px ${FONT}`;
     ctx.fillStyle = INK.faint;
-    const last = launchState.last;
-    ctx.fillText(clip(ctx, last ? `✓ Launched “${last.title}” · ${Math.round((performance.now() - last.at) / 1000)}s ago` : (live ? 'Starting real sessions from here comes in phase 3.' : 'Starts a demo session on the tracked planet.'), W - 60), 30, 366);
+    const last = state.last;
+    const notice = launchState.notice && performance.now() - launchState.notice.at < 8000 ? launchState.notice.text : null;
+    const ago = last ? Math.round((performance.now() - last.at) / 1000) : 0;
+    let footer = 'Select this screen to open the launch console.';
+    if (state.armed) footer = state.command;
+    else if (notice) { footer = notice; ctx.fillStyle = STATE.failed.colour; }
+    else if (last && !last.ok && ago < 30) { footer = `✗ ${last.error}`; ctx.fillStyle = STATE.failed.colour; }
+    else if (last?.ok && ago < 120) footer = `✓ Launched “${last.title}” · ${ago}s ago${last.tracked === false ? ' · not tracked' : last.method === 'terminal' ? ' · press Enter in the terminal' : ''}`;
+    else if (state.note) footer = state.note;
+    ctx.fillText(clip(ctx, footer, W - 60), 30, 366);
     scanlines(ctx, W, H);
     launch.texture.needsUpdate = true;
   }
@@ -1230,7 +1238,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       const on = state === 'idle' ? 0.15 : state === 'waiting' ? (Math.sin(time * 3 + screen.phase) > 0 ? 1 : 0.2) : 1;
       screen.lampMaterial.color.set(STATE[state]?.colour ?? '#ffffff').multiplyScalar(on);
     }
-    launchButtonMaterial.color.set(CLAUDE).multiplyScalar(live ? 0.08 : launchState.flash > 0 ? 1.6 : targetId ? 0.9 + 0.1 * Math.sin(time * 2) : 0.15);
+    const armed = launcher.panel(targetId).armed;
+    launchButtonMaterial.color.set(CLAUDE).multiplyScalar(launchState.flash > 0 ? 1.6 : armed ? (Math.floor(time * 4) % 2 ? 1.6 : 0.3) : targetId ? 0.9 + 0.1 * Math.sin(time * 2) : 0.15);
     launchState.flash -= delta;
     for (const { material, colour, mode, phase } of buttons) {
       const blink = Math.sin(time * 2.2 + phase) > 0;
@@ -1287,24 +1296,23 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       if (action.key === 'log') return session ? { type: 'log', slot: action.slot } : null;
       if (action.key === 'ack') return session && session.state !== 'working' ? { type: 'ack', id: session.id } : null;
       if (action.key === 'assign') return session && targetId ? { type: 'assign', id: session.id, taskId: session.taskId === targetId ? null : targetId } : null;
-      // Phase 3 starts real sessions; until then the live app's launch panel is unlit.
-      if (live) return null;
       if (action.key === 'launch') return targetId ? { type: 'launch' } : null;
       if (action.key === 'repo' || action.key === 'prompt') return { type: action.key };
       return null;
     }
-    if (action.type === 'session') return hit.track(screens[action.slot].session?.taskId);
+    if (action.type === 'session') {
+      // A background session Orbit started opens in a terminal; other screens track their planet.
+      const session = screens[action.slot].session;
+      if (session?.shortId) return { type: 'attach', id: session.id };
+      return hit.track(session?.taskId);
+    }
     if (action.type === 'planet') {
       if (list().length > 1 && u < 0.14) return { type: 'step', direction: -1 };
       if (list().length > 1 && u > 0.86) return { type: 'step', direction: 1 };
       return targetId ? { type: 'focus', taskId: targetId } : null;
     }
-    if (live) return null;
-    const y = v * LAUNCH.tex[1];
-    if (y > 140 && y < 186) return { type: 'repo' };
-    if (y > 186 && y < 232) return { type: 'prompt' };
-    if (y > 250 && y < 340 && targetId) return { type: 'launch' };
-    return null;
+    // The launch screen opens the console.
+    return { type: 'console' };
   }
 
   hit.track = taskId => taskId && taskId !== targetId && list().some(target => target.id === taskId) ? { type: 'track', taskId } : null;
@@ -1331,6 +1339,25 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       return out.copy(EYE).multiplyScalar(S).add(new THREE.Vector3(0, 0.6, 9)).applyMatrix4(room.matrixWorld);
     },
     eye(out) { place(); return out.copy(EYE).multiplyScalar(S).applyMatrix4(room.matrixWorld); },
+    // Points the planet screen and the launch panel at a task, for example after a launch.
+    setTarget(id) {
+      if (!id || !list().some(target => target.id === id)) return;
+      targetId = id;
+      drawHud(clock); drawLaunch(clock);
+      for (const screen of screens) drawScreen(screen, clock);
+    },
+    // The launch screen's rectangle on the window, for the console to grow from.
+    launchRect() {
+      if (!room.visible) return null;
+      const box = new THREE.Box2(new THREE.Vector2(Infinity, Infinity), new THREE.Vector2(-Infinity, -Infinity));
+      const corner = new THREE.Vector3();
+      launchGlass.updateWorldMatrix(true, false);
+      for (const [x, y] of [[-0.2, -0.1], [0.2, -0.1], [0.2, 0.1], [-0.2, 0.1]]) {
+        corner.set(x, y, 0).applyMatrix4(launchGlass.matrixWorld).project(camera);
+        box.expandByPoint(new THREE.Vector2((corner.x * 0.5 + 0.5) * innerWidth, (-corner.y * 0.5 + 0.5) * innerHeight));
+      }
+      return { x: box.min.x, y: box.min.y, width: box.max.x - box.min.x, height: box.max.y - box.min.y };
+    },
     // True when the pointer is over something that reacts to a click.
     pick(pointer) { return Boolean(hit(pointer)); },
     // Runs a click. Returns the task to show when the click leaves the room for a planet.
@@ -1343,13 +1370,13 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       if (action.type === 'ack') onAck?.(action.id);
       if (action.type === 'assign') onAssign?.(action.id, action.taskId);
       if (action.type === 'step') { step(action.direction); drawHud(clock); }
-      if (action.type === 'repo') { launchState.repo = (launchState.repo + 1) % REPOS.length; launchKnobs.repo.rotation.z -= 0.6; }
-      if (action.type === 'prompt') { launchState.prompt = (launchState.prompt + 1) % PROMPTS.length; launchKnobs.prompt.rotation.z -= 0.6; }
+      if (action.type === 'repo' || action.type === 'prompt') { launcher.cycle(action.type, targetId); launchKnobs[action.type].rotation.z -= 0.6; }
+      if (action.type === 'console') launcher.open(targetId);
+      if (action.type === 'attach') onAttach?.(action.id).catch(error => { launchState.notice = { text: `✗ ${error}`, at: performance.now() }; });
       if (action.type === 'launch') {
-        const title = PROMPTS[launchState.prompt];
-        onLaunch({ taskId: targetId, title, repo: REPOS[launchState.repo] });
-        launchState.last = { title, at: performance.now() };
-        launchState.flash = 0.35;
+        const wasArmed = launcher.panel(targetId).armed;
+        launcher.press(targetId).finally(() => drawLaunch(clock));
+        if (wasArmed) launchState.flash = 0.35;
       }
       drawLaunch(clock);
       return null;

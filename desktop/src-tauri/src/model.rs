@@ -258,6 +258,51 @@ pub enum AgentDetail {
     Tools,
     Off,
 }
+// Starting sessions from the launch console (desktop/src-tauri/src/launch.rs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LaunchMethod {
+    #[default]
+    Background,
+    Terminal,
+}
+// `--permission-mode`; Default passes no flag, so Claude Code's own default applies.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LaunchMode {
+    #[default]
+    Default,
+    Manual,
+    Plan,
+    AcceptEdits,
+    Auto,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LaunchModel {
+    #[default]
+    Default,
+    Opus,
+    Sonnet,
+    Haiku,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TerminalApp {
+    #[default]
+    Terminal,
+    Iterm,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConsoleAnimation {
+    #[default]
+    Grow,
+    None,
+}
+fn default_templates() -> Vec<String> {
+    vec!["Work on {ref}: {title}\n{url}".into()]
+}
 const fn thirty() -> u32 {
     30
 }
@@ -330,6 +375,16 @@ pub struct Preferences {
     pub agent_gone_minutes: u32,
     pub agent_silence_minutes: u32,
     pub agent_ignored: Vec<String>,
+    pub agent_launch_method: LaunchMethod,
+    pub agent_launch_mode: LaunchMode,
+    pub agent_launch_model: LaunchModel,
+    pub agent_launch_worktree: bool,
+    pub agent_terminal_app: TerminalApp,
+    // Empty: Orbit finds `claude` through your login shell.
+    pub agent_claude_path: String,
+    pub agent_repositories: Vec<String>,
+    pub agent_templates: Vec<String>,
+    pub agent_console_animation: ConsoleAnimation,
 }
 // What a stored document may hold, including fields from older versions.
 #[derive(Deserialize)]
@@ -399,6 +454,24 @@ struct StoredPreferences {
     agent_silence_minutes: u32,
     #[serde(default)]
     agent_ignored: Vec<String>,
+    #[serde(default)]
+    agent_launch_method: LaunchMethod,
+    #[serde(default)]
+    agent_launch_mode: LaunchMode,
+    #[serde(default)]
+    agent_launch_model: LaunchModel,
+    #[serde(default)]
+    agent_launch_worktree: bool,
+    #[serde(default)]
+    agent_terminal_app: TerminalApp,
+    #[serde(default)]
+    agent_claude_path: String,
+    #[serde(default)]
+    agent_repositories: Vec<String>,
+    #[serde(default = "default_templates")]
+    agent_templates: Vec<String>,
+    #[serde(default)]
+    agent_console_animation: ConsoleAnimation,
 }
 impl From<StoredPreferences> for Preferences {
     fn from(stored: StoredPreferences) -> Self {
@@ -439,6 +512,15 @@ impl From<StoredPreferences> for Preferences {
             agent_gone_minutes: stored.agent_gone_minutes,
             agent_silence_minutes: stored.agent_silence_minutes,
             agent_ignored: stored.agent_ignored,
+            agent_launch_method: stored.agent_launch_method,
+            agent_launch_mode: stored.agent_launch_mode,
+            agent_launch_model: stored.agent_launch_model,
+            agent_launch_worktree: stored.agent_launch_worktree,
+            agent_terminal_app: stored.agent_terminal_app,
+            agent_claude_path: stored.agent_claude_path,
+            agent_repositories: stored.agent_repositories,
+            agent_templates: stored.agent_templates,
+            agent_console_animation: stored.agent_console_animation,
         }
     }
 }
@@ -480,6 +562,15 @@ impl Default for Preferences {
             agent_gone_minutes: 120,
             agent_silence_minutes: 10,
             agent_ignored: Vec::new(),
+            agent_launch_method: LaunchMethod::Background,
+            agent_launch_mode: LaunchMode::Default,
+            agent_launch_model: LaunchModel::Default,
+            agent_launch_worktree: false,
+            agent_terminal_app: TerminalApp::Terminal,
+            agent_claude_path: String::new(),
+            agent_repositories: Vec::new(),
+            agent_templates: default_templates(),
+            agent_console_animation: ConsoleAnimation::Grow,
         }
     }
 }
@@ -495,6 +586,11 @@ impl Preferences {
             || !(1..=240).contains(&self.agent_silence_minutes)
             || self.agent_ignored.len() > 50
             || self.agent_ignored.iter().any(|path| path.len() > 1024)
+            || self.agent_repositories.len() > 50
+            || self.agent_repositories.iter().any(|path| path.len() > 1024)
+            || self.agent_claude_path.len() > 1024
+            || !(1..=20).contains(&self.agent_templates.len())
+            || self.agent_templates.iter().any(|t| t.trim().is_empty() || t.len() > 8000)
         {
             return Err("Invalid motion or quality setting.".into());
         }

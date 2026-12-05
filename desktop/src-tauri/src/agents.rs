@@ -5,10 +5,11 @@
 // and events are kept while Orbit is closed. A reader thread here takes the files in time order,
 // applies the state rules, matches each session to a task, stores sessions and transcript lines
 // in orbit.sqlite, and sends the session list to the window as `orbit://agents`.
-use crate::model::{AgentDetail, Preferences, Source, Task};
+use crate::launch;
+use crate::model::{AgentDetail, LaunchMethod, LaunchMode, LaunchModel, Preferences, Source, Task};
 use crate::service::{now_ms, Service};
 use rusqlite::{params, Connection};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -37,6 +38,8 @@ pub const EVENTS: [&str; 12] = [
 // Orbit's own hook entries are the ones whose command names this script.
 const SCRIPT: &str = "claude-hook.sh";
 const STORAGE_ERROR: &str = "Orbit could not read or save agent sessions in its local database.";
+// How long a launch waits for its session when Orbit could not read the session ID.
+const PENDING_MS: u64 = 120_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -84,8 +87,88 @@ struct Session {
     asking: Option<String>,
     #[serde(default)]
     asking_at: u64,
+    // The task a launch gave this session. It comes before branch and prompt matching.
+    #[serde(default)]
+    pin: Option<Pin>,
+    // Set when Orbit started this session.
+    #[serde(default)]
+    launched: Option<Launched>,
     #[serde(skip)]
     lines: Vec<Line>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Pin {
+    task: Option<String>,
+    // True after you changed the task with ASN.
+    manual: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Launched {
+    launch_id: String,
+    // The background session's short ID, for attach and stop. None for a Terminal launch.
+    short_id: Option<String>,
+}
+// A launch that waits for its session: the first new session in this repository takes its task.
+struct Pending {
+    launch_id: String,
+    task_id: String,
+    repo: String,
+    at: u64,
+    short_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchRequest {
+    launch_id: String,
+    task_id: String,
+    repo: String,
+    prompt: String,
+    #[serde(default)]
+    attachments: Vec<String>,
+    method: LaunchMethod,
+    mode: LaunchMode,
+    model: LaunchModel,
+    worktree: bool,
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchResult {
+    method: LaunchMethod,
+    session_id: Option<String>,
+    short_id: Option<String>,
+    command: String,
+    // False when Orbit is not connected to Claude Code, so it cannot follow the session.
+    tracked: bool,
+    sessions: Vec<SessionView>,
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoInfo {
+    path: String,
+    name: String,
+    trusted: bool,
+    last: u64,
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchRecord {
+    task_id: String,
+    project: Option<String>,
+    repo: String,
+    at: u64,
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchOptions {
+    claude: Option<String>,
+    claude_error: Option<String>,
+    connected: bool,
+    repos: Vec<RepoInfo>,
+    launches: Vec<LaunchRecord>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -102,6 +185,8 @@ pub struct SessionView {
     started: u64,
     updated: u64,
     subagents: u32,
+    // The short ID of a background session Orbit launched: it can be opened and stopped.
+    short_id: Option<String>,
     lines: Vec<Line>,
 }
 
@@ -126,6 +211,8 @@ pub struct SettingsPreview {
 
 struct Git {
     root: Option<String>,
+    // The main repository folder (for a worktree, the repository it belongs to).
+    main: Option<String>,
     repo: String,
     branch: Option<String>,
     at: Instant,
@@ -137,6 +224,9 @@ struct Inner {
     // Repository-and-branch key to the task you chose (None: you chose no task).
     assignments: HashMap<String, Option<String>>,
     git: HashMap<String, Git>,
+    pending: Vec<Pending>,
+    // Saved pasted images, one folder per launch.
+    attachments: PathBuf,
 }
 
 pub struct Agents {
@@ -342,7 +432,10 @@ impl Agents {
             "CREATE TABLE IF NOT EXISTS agent_sessions (id TEXT PRIMARY KEY, document TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS agent_lines (session_id TEXT NOT NULL, seq INTEGER NOT NULL,
                kind TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(session_id, seq));
-             CREATE TABLE IF NOT EXISTS agent_assignments (key TEXT PRIMARY KEY, task_id TEXT);",
+             CREATE TABLE IF NOT EXISTS agent_assignments (key TEXT PRIMARY KEY, task_id TEXT);
+             CREATE TABLE IF NOT EXISTS agent_launches (id TEXT PRIMARY KEY, task_id TEXT NOT NULL,
+               project TEXT, repo TEXT NOT NULL, method TEXT NOT NULL, short_id TEXT, session_id TEXT,
+               at INTEGER NOT NULL);",
         )
         .map_err(|_| STORAGE_ERROR)?;
         let mut sessions = BTreeMap::new();
@@ -391,8 +484,25 @@ impl Agents {
         }
         let inbox = directory.join("agent-events");
         std::fs::create_dir_all(&inbox).map_err(|_| "Could not create Orbit's agent inbox.")?;
+        // Pasted images whose session is gone, from a console you closed or an earlier run.
+        let attachments = directory.join("agent-attachments");
+        if let Ok(entries) = std::fs::read_dir(&attachments) {
+            let used: Vec<String> = sessions.values().filter_map(|s| s.launched.as_ref().map(|l| l.launch_id.clone())).collect();
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let old = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|m| m.elapsed().ok())
+                    .is_some_and(|age| age > Duration::from_secs(24 * 3600));
+                if old && !used.contains(&name) {
+                    let _ = std::fs::remove_dir_all(entry.path());
+                }
+            }
+        }
         let agents = Arc::new(Self {
-            inner: Mutex::new(Inner { db, sessions, assignments, git: HashMap::new() }),
+            inner: Mutex::new(Inner { db, sessions, assignments, git: HashMap::new(), pending: Vec::new(), attachments }),
             directory: directory.to_path_buf(),
             host,
             emit,
@@ -495,6 +605,7 @@ impl Agents {
         let rules = Rules::from(&snapshot.preferences);
         let mut inner = self.inner.lock().unwrap();
         let now = now_ms();
+        inner.pending.retain(|p| now.saturating_sub(p.at) < PENDING_MS);
         let mut changed = false;
         let mut gone = Vec::new();
         let ids: Vec<String> = inner.sessions.keys().cloned().collect();
@@ -568,11 +679,19 @@ impl Agents {
         }
         {
             let mut inner = self.inner.lock().unwrap();
-            let key = inner
-                .sessions
-                .get(id)
-                .map(|s| s.key.clone())
-                .ok_or("This session has ended.")?;
+            let session = inner.sessions.get_mut(id).ok_or("This session has ended.")?;
+            // A launched session keeps its own task; the choice is not remembered for the branch.
+            if let Some(pin) = session.pin.as_mut() {
+                pin.task = task_id.clone();
+                pin.manual = true;
+                inner.resolve(id, &snapshot.tasks);
+                inner.save(id);
+                drop(inner);
+                let views = self.views();
+                (self.emit)(views.clone());
+                return Ok(views);
+            }
+            let key = session.key.clone();
             inner
                 .db
                 .execute(
@@ -590,6 +709,257 @@ impl Agents {
         let views = self.views();
         (self.emit)(views.clone());
         Ok(views)
+    }
+
+    // What the launch console needs: where `claude` is, the repositories, and recent launches.
+    pub fn launch_options(&self) -> LaunchOptions {
+        let snapshot = self.host.snapshot();
+        let (claude, claude_error) = match launch::find_claude(&snapshot.preferences.agent_claude_path) {
+            Ok(path) => (Some(path.display().to_string()), None),
+            Err(error) => (None, Some(error)),
+        };
+        let connected = is_connected(&read_settings().ok().flatten());
+        // Folder to last use: tracked sessions, launches, then the Repositories setting.
+        let mut folders: Vec<(String, u64)> = Vec::new();
+        let mut launches = Vec::new();
+        {
+            let inner = self.inner.lock().unwrap();
+            for session in inner.sessions.values() {
+                let base = session.key.split('|').next().unwrap_or(&session.cwd).to_string();
+                folders.push((base, session.updated));
+            }
+            let records: Vec<LaunchRecord> = match inner
+                .db
+                .prepare("SELECT task_id, project, repo, at FROM agent_launches ORDER BY at DESC LIMIT 200")
+            {
+                Ok(mut query) => query
+                    .query_map([], |row| {
+                        Ok(LaunchRecord {
+                            task_id: row.get(0)?,
+                            project: row.get(1)?,
+                            repo: row.get(2)?,
+                            at: row.get::<_, i64>(3)? as u64,
+                        })
+                    })
+                    .map(|rows| rows.flatten().collect())
+                    .unwrap_or_default(),
+                Err(_) => Vec::new(),
+            };
+            launches.extend(records);
+        }
+        folders.extend(launches.iter().map(|l| (l.repo.clone(), l.at)));
+        folders.extend(snapshot.preferences.agent_repositories.iter().map(|p| (launch::expand(p).display().to_string(), 0)));
+        let mut seen: HashMap<String, Option<String>> = HashMap::new();
+        let mut repos: Vec<RepoInfo> = Vec::new();
+        for (folder, last) in folders {
+            let root = seen
+                .entry(folder.clone())
+                .or_insert_with(|| launch::repo_of(&folder).map(|r| r.root))
+                .clone();
+            let Some(root) = root else { continue };
+            match repos.iter_mut().find(|r| r.path == root) {
+                Some(repo) => repo.last = repo.last.max(last),
+                None => repos.push(RepoInfo {
+                    name: base_name(&root),
+                    trusted: launch::trusted(&root),
+                    path: root,
+                    last,
+                }),
+            }
+        }
+        repos.sort_by(|a, b| b.last.cmp(&a.last).then_with(|| a.name.cmp(&b.name)));
+        LaunchOptions { claude, claude_error, connected, repos, launches }
+    }
+
+    // A folder you chose with Browse…: its repository, and whether Claude Code trusts it.
+    pub fn check_repo(&self, path: &str) -> Result<RepoInfo, String> {
+        let folder = launch::expand(path);
+        if !folder.is_dir() {
+            return Err("This folder does not exist.".into());
+        }
+        let repo = launch::repo_of(&folder.display().to_string()).ok_or("This folder is not in a git repository.")?;
+        Ok(RepoInfo { trusted: launch::trusted(&repo.root), name: repo.name, path: repo.root, last: 0 })
+    }
+
+    pub fn launch(&self, request: LaunchRequest) -> Result<LaunchResult, String> {
+        if request.launch_id.is_empty()
+            || request.launch_id.len() > 64
+            || !request.launch_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return Err("Invalid launch.".into());
+        }
+        if request.prompt.trim().is_empty() && request.attachments.is_empty() {
+            return Err("Write a prompt first.".into());
+        }
+        if request.prompt.len() > 100_000 || request.attachments.len() > 20 {
+            return Err("The prompt or the attachment list is too long.".into());
+        }
+        for path in &request.attachments {
+            if !Path::new(path).is_absolute() || !Path::new(path).exists() {
+                return Err(format!("This attachment is not there any more: {path}"));
+            }
+        }
+        let snapshot = self.host.snapshot();
+        let task = snapshot
+            .tasks
+            .iter()
+            .find(|t| t.id == request.task_id)
+            .cloned()
+            .ok_or("This task is no longer in Orbit.")?;
+        let folder = launch::expand(&request.repo).display().to_string();
+        let repo = launch::repo_of(&folder).ok_or("This folder is not in a git repository.")?;
+        let prompt = launch::full_prompt(&request.prompt, &request.attachments);
+        let connected = is_connected(&read_settings().ok().flatten());
+        let at = now_ms();
+        let record = |inner: &Inner, short: Option<&str>, session: Option<&str>| {
+            let _ = inner.db.execute(
+                "INSERT INTO agent_launches(id, task_id, project, repo, method, short_id, session_id, at)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(id) DO UPDATE SET short_id=excluded.short_id, session_id=excluded.session_id",
+                params![
+                    request.launch_id,
+                    task.id,
+                    task.project,
+                    repo.root,
+                    if request.method == LaunchMethod::Terminal { "terminal" } else { "background" },
+                    short,
+                    session,
+                    at as i64
+                ],
+            );
+        };
+        if request.method == LaunchMethod::Terminal {
+            launch::open_deep_link(&repo.root, &prompt)?;
+            let mut inner = self.inner.lock().unwrap();
+            record(&inner, None, None);
+            inner.pending.push(Pending {
+                launch_id: request.launch_id.clone(),
+                task_id: task.id.clone(),
+                repo: repo.root.clone(),
+                at,
+                short_id: None,
+            });
+            drop(inner);
+            return Ok(LaunchResult {
+                method: request.method,
+                session_id: None,
+                short_id: None,
+                command: launch::deep_link(&repo.root, &prompt),
+                tracked: connected,
+                sessions: self.views(),
+            });
+        }
+        if !launch::trusted(&repo.root) {
+            return Err("Claude Code does not trust this folder yet. Launch it with the Terminal method once and accept the trust prompt.".into());
+        }
+        let claude = launch::find_claude(&snapshot.preferences.agent_claude_path)?;
+        let args = launch::background_args(
+            &launch::session_name(&task),
+            request.mode,
+            request.model,
+            request.worktree,
+            &prompt,
+        );
+        let short = launch::start_background(&claude, &repo.root, &args)?;
+        let found = launch::lookup(&claude, &short);
+        {
+            let mut inner = self.inner.lock().unwrap();
+            record(&inner, Some(&short), found.as_ref().map(|(id, _)| id.as_str()));
+            match &found {
+                Some((id, cwd)) => {
+                    let cwd = if cwd.is_empty() { repo.root.clone() } else { cwd.clone() };
+                    if !inner.sessions.contains_key(id) {
+                        inner.create(id, &cwd, at);
+                    }
+                    let session = inner.sessions.get_mut(id).unwrap();
+                    if session.first_prompt.is_none() {
+                        session.first_prompt = Some(prompt.chars().take(2000).collect());
+                    }
+                    session.pin = Some(Pin { task: Some(task.id.clone()), manual: false });
+                    session.launched = Some(Launched { launch_id: request.launch_id.clone(), short_id: Some(short.clone()) });
+                    inner.resolve(id, &snapshot.tasks);
+                    inner.save(id);
+                }
+                // Hooks still report the session: its first event in this repository takes the task.
+                None => inner.pending.push(Pending {
+                    launch_id: request.launch_id.clone(),
+                    task_id: task.id.clone(),
+                    repo: repo.root.clone(),
+                    at,
+                    short_id: Some(short.clone()),
+                }),
+            }
+        }
+        self.publish();
+        Ok(LaunchResult {
+            method: request.method,
+            session_id: found.map(|(id, _)| id),
+            short_id: Some(short),
+            command: launch::command_line(&args),
+            tracked: connected,
+            sessions: self.views(),
+        })
+    }
+
+    fn short_id(&self, id: &str) -> Result<String, String> {
+        self.inner
+            .lock()
+            .unwrap()
+            .sessions
+            .get(id)
+            .and_then(|s| s.launched.as_ref())
+            .and_then(|l| l.short_id.clone())
+            .ok_or_else(|| "Orbit did not start this session in the background, so it cannot open it.".into())
+    }
+
+    // Opens a terminal attached to a background session Orbit launched.
+    pub fn attach(&self, id: &str) -> Result<(), String> {
+        let short = self.short_id(id)?;
+        let preferences = self.host.snapshot().preferences;
+        let claude = launch::find_claude(&preferences.agent_claude_path)?;
+        launch::attach(&claude, &short, preferences.agent_terminal_app, &self.directory.join("agent-launch"))
+    }
+
+    // Stops a background session Orbit launched. A stopped session sends no Stop event.
+    pub fn stop_session(&self, id: &str) -> Result<Vec<SessionView>, String> {
+        let short = self.short_id(id)?;
+        let claude = launch::find_claude(&self.host.snapshot().preferences.agent_claude_path)?;
+        launch::stop(&claude, &short)?;
+        {
+            let mut inner = self.inner.lock().unwrap();
+            let now = now_ms();
+            if let Some(session) = inner.sessions.get_mut(id) {
+                session.state = AgentState::Done;
+                session.subagents = 0;
+                session.asking = None;
+                session.updated = now;
+                inner.append(id, vec![("result", "Stopped from Orbit".into())], now);
+                inner.save(id);
+            }
+        }
+        let views = self.views();
+        (self.emit)(views.clone());
+        Ok(views)
+    }
+
+    // Saves a pasted image for a launch and returns its path.
+    pub fn save_paste(&self, launch_id: &str, data: &str, extension: &str) -> Result<String, String> {
+        if launch_id.is_empty() || launch_id.len() > 64 || !launch_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err("Invalid launch.".into());
+        }
+        if !["png", "jpg", "jpeg", "gif", "webp"].contains(&extension) {
+            return Err("Orbit can attach PNG, JPEG, GIF, or WebP images.".into());
+        }
+        let bytes = launch::decode_base64(data).ok_or("The pasted image could not be read.")?;
+        if bytes.is_empty() || bytes.len() > 20 * 1024 * 1024 {
+            return Err("The pasted image is empty or larger than 20 MB.".into());
+        }
+        let folder = self.inner.lock().unwrap().attachments.join(launch_id);
+        std::fs::create_dir_all(&folder).map_err(|_| "Could not create the attachment folder.")?;
+        let count = std::fs::read_dir(&folder).map(|d| d.count()).unwrap_or(0);
+        let file = folder.join(format!("paste-{}.{extension}", count + 1));
+        std::fs::write(&file, bytes).map_err(|_| "Could not save the pasted image.")?;
+        Ok(file.display().to_string())
     }
 
     // The hook entries Orbit adds: one async command per event.
@@ -706,11 +1076,42 @@ fn view(session: &Session) -> SessionView {
         started: session.started,
         updated: session.updated,
         subagents: session.subagents,
+        short_id: session.launched.as_ref().and_then(|l| l.short_id.clone()),
         lines: session.lines[from..].to_vec(),
     }
 }
 
 impl Inner {
+    fn create(&mut self, id: &str, cwd: &str, at: u64) {
+        let (root, repo, branch) = self.git(cwd, true);
+        let key = format!("{}|{}", root.unwrap_or_else(|| cwd.to_string()), branch.clone().unwrap_or_default());
+        self.sessions.insert(
+            id.to_string(),
+            Session {
+                id: id.to_string(),
+                state: AgentState::Working,
+                custom_title: None,
+                first_prompt: None,
+                cwd: cwd.to_string(),
+                repo,
+                branch,
+                key,
+                task_id: None,
+                matched: None,
+                started: at,
+                updated: at,
+                subagents: 0,
+                ended: false,
+                seq: 0,
+                asking: None,
+                asking_at: 0,
+                pin: None,
+                launched: None,
+                lines: Vec::new(),
+            },
+        );
+    }
+
     fn git(&mut self, cwd: &str, fresh: bool) -> (Option<String>, String, Option<String>) {
         if let Some(git) = self.git.get(cwd) {
             if !fresh && git.at.elapsed() < Duration::from_secs(60) {
@@ -736,9 +1137,10 @@ impl Inner {
                 .map(base_name)
                 .unwrap_or_else(|| base_name(&lines[0]));
             let branch = Some(lines[2].clone()).filter(|b| b != "HEAD");
-            Git { root: Some(lines[0].clone()), repo, branch, at: Instant::now() }
+            let main = Some(lines[1].strip_suffix("/.git").map(str::to_string).unwrap_or_else(|| lines[0].clone()));
+            Git { root: Some(lines[0].clone()), main, repo, branch, at: Instant::now() }
         } else {
-            Git { root: None, repo: base_name(cwd), branch: None, at: Instant::now() }
+            Git { root: None, main: None, repo: base_name(cwd), branch: None, at: Instant::now() }
         };
         let out = (git.root.clone(), git.repo.clone(), git.branch.clone());
         self.git.insert(cwd.to_string(), git);
@@ -776,31 +1178,24 @@ impl Inner {
         }
         let prompt = name == "UserPromptSubmit";
         if !self.sessions.contains_key(&id) {
-            let (root, repo, branch) = self.git(&cwd, true);
-            let key = format!("{}|{}", root.unwrap_or_else(|| cwd.clone()), branch.clone().unwrap_or_default());
-            self.sessions.insert(
-                id.clone(),
-                Session {
-                    id: id.clone(),
-                    state: AgentState::Working,
-                    custom_title: None,
-                    first_prompt: None,
-                    cwd: cwd.clone(),
-                    repo,
-                    branch,
-                    key,
-                    task_id: None,
-                    matched: None,
-                    started: at,
-                    updated: at,
-                    subagents: 0,
-                    ended: false,
-                    seq: 0,
-                    asking: None,
-                    asking_at: 0,
-                    lines: Vec::new(),
-                },
-            );
+            self.create(&id, &cwd, at);
+            // A Terminal launch, or a background launch whose ID Orbit could not read, waits
+            // for the first new session in its repository.
+            let main = self.git.get(&cwd).and_then(|g| g.main.clone());
+            if let Some(index) = self
+                .pending
+                .iter()
+                .position(|p| Some(&p.repo) == main.as_ref() && at + 5_000 >= p.at && at < p.at + PENDING_MS)
+            {
+                let pending = self.pending.remove(index);
+                let _ = self.db.execute(
+                    "UPDATE agent_launches SET session_id=?1 WHERE id=?2",
+                    params![id, pending.launch_id],
+                );
+                let session = self.sessions.get_mut(&id).unwrap();
+                session.pin = Some(Pin { task: Some(pending.task_id), manual: false });
+                session.launched = Some(Launched { launch_id: pending.launch_id, short_id: pending.short_id });
+            }
         } else if prompt {
             // The branch can change between prompts.
             let (root, repo, branch) = self.git(&cwd, true);
@@ -961,7 +1356,11 @@ impl Inner {
     // the branch, else in the first prompt. Two different tasks found means no task.
     fn resolve(&mut self, id: &str, tasks: &[Task]) -> bool {
         let Some(session) = self.sessions.get(id) else { return false };
-        let (task, matched) = if let Some(choice) = self.assignments.get(&session.key) {
+        let (task, matched) = if let Some(pin) = &session.pin {
+            // A launched task that is no longer in Orbit shows at the station.
+            let task = pin.task.clone().filter(|t| tasks.iter().any(|known| &known.id == t));
+            (task, Some(if pin.manual { "manual" } else { "launch" }.to_string()))
+        } else if let Some(choice) = self.assignments.get(&session.key) {
             (choice.clone(), Some("manual".to_string()))
         } else {
             let from_branch = session.branch.as_deref().map(|b| find_tasks(b, true, tasks)).unwrap_or_default();
@@ -998,6 +1397,9 @@ impl Inner {
         }
     }
     fn remove(&mut self, id: &str) {
+        if let Some(launched) = self.sessions.get(id).and_then(|s| s.launched.clone()) {
+            let _ = std::fs::remove_dir_all(self.attachments.join(&launched.launch_id));
+        }
         self.sessions.remove(id);
         let _ = self.db.execute("DELETE FROM agent_sessions WHERE id=?1", params![id]);
         let _ = self.db.execute("DELETE FROM agent_lines WHERE session_id=?1", params![id]);

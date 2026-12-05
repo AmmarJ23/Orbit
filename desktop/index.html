@@ -208,6 +208,21 @@
       <label for="agent-ignored">Ignored folders<textarea id="agent-ignored" rows="3" spellcheck="false" placeholder="~/Documents/scratch" aria-describedby="agent-ignored-note"></textarea></label>
       <p class="note" id="agent-ignored-note">One folder per line. Orbit leaves out sessions that run inside these folders.</p>
     </div>
+    <h3 class="settings-sub">Launch</h3>
+    <div class="pair"><label for="agent-launch-method">Launch method<select id="agent-launch-method"><option value="background">Background</option><option value="terminal">Terminal</option></select></label><label for="agent-launch-mode">Permission mode<select id="agent-launch-mode"><option value="default">Your Claude Code default</option><option value="manual">Ask every time</option><option value="plan">Plan</option><option value="accept-edits">Accept edits</option><option value="auto">Auto</option></select></label></div>
+    <p class="note" id="agent-launch-method-note">Background starts the session with no window. Terminal opens interactive Claude with the prompt filled in, and you press Enter.</p>
+    <div class="pair"><label for="agent-launch-model">Model<select id="agent-launch-model"><option value="default">Your default</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select></label><label for="agent-console-animation">Console opening<select id="agent-console-animation"><option value="grow">Grow from the screen</option><option value="none">None</option></select></label></div>
+    <label class="check"><input id="agent-launch-worktree" type="checkbox"> New worktree per launch</label>
+    <div id="agent-launch-live" hidden>
+      <label for="agent-terminal-app">Terminal app<select id="agent-terminal-app"><option value="terminal">Terminal</option><option value="iterm">iTerm</option></select></label>
+      <p class="note" id="agent-terminal-app-note">Open on a session Orbit started runs <code>claude attach</code> in this app.</p>
+      <label for="agent-claude-path">Claude Code path<input id="agent-claude-path" type="text" spellcheck="false" placeholder="Found through your login shell" aria-describedby="agent-claude-path-note"></label>
+      <p class="note" id="agent-claude-path-note">Leave empty to find <code>claude</code> through your login shell.</p>
+      <label for="agent-repositories">Repositories<textarea id="agent-repositories" rows="3" spellcheck="false" placeholder="~/Documents/my-repo" aria-describedby="agent-repositories-note"></textarea></label>
+      <p class="note" id="agent-repositories-note">One folder per line. The launch console also lists every repository where Orbit saw a session.</p>
+    </div>
+    <label for="agent-templates">Prompt templates<textarea id="agent-templates" rows="5" spellcheck="false" aria-describedby="agent-templates-note"></textarea></label>
+    <p class="note" id="agent-templates-note">Put a line with only <code>---</code> between templates. Orbit fills in {ref} (#26430 or CU-abc123), {id}, {title}, {url} and {project} from the task.</p>
     <h3 class="settings-sub">Demo agents</h3>
     <label class="check"><input id="show-demo-agents" type="checkbox"> Show demo agents</label>
     <p class="note">Fake sessions for checking the visuals, marked "demo". They stay on this computer until you remove them.</p>
@@ -321,9 +336,54 @@
 
 <section id="agents-view" class="glass agents-view" aria-labelledby="agents-title" hidden>
   <div class="tasks-head"><div><h2 id="agents-title">Control room</h2><p id="agents-summary" class="note" role="status"></p></div></div>
+  <p id="agents-error" class="note agent-error" role="alert" hidden></p>
   <ul id="agents-list" class="agents-list" aria-label="Agent sessions"></ul>
   <p id="agents-empty" class="task-empty">No agent sessions yet. Connect Claude Code or add demo sessions in Settings → Agents.</p>
 </section>
+
+<dialog id="launch-console" class="launch-console" aria-labelledby="launch-title">
+  <form id="launch-form" novalidate>
+    <div class="lc-head"><span class="lc-mark" aria-hidden="true">✻</span><h2 id="launch-title">Launch an agent</h2><span id="launch-tag" class="lc-tag"></span><button type="button" id="launch-close" class="lc-close" aria-label="Close the launch console">✕</button></div>
+    <div class="lc-row"><span class="lc-label" id="launch-task-label">planet</span>
+      <div class="lc-combo">
+        <button type="button" id="launch-task" class="lc-field" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="launch-task-label launch-task"></button>
+        <div id="launch-task-pop" class="lc-pop" hidden>
+          <div class="lc-filters"><div id="launch-source" class="lc-chips" role="group" aria-label="Source"><button type="button" data-source="all">All</button><button type="button" data-source="Redmine">Redmine</button><button type="button" data-source="ClickUp">ClickUp</button></div><select id="launch-project" aria-label="Project"></select><label class="lc-check"><input id="launch-completed" type="checkbox"> Show completed</label></div>
+          <input id="launch-task-search" class="lc-search" type="search" placeholder="Search ID, title or project" autocomplete="off" spellcheck="false" aria-label="Search tasks" aria-controls="launch-task-list">
+          <ul id="launch-task-list" class="lc-list" role="listbox" aria-label="Tasks"></ul>
+        </div>
+      </div>
+    </div>
+    <div class="lc-row"><span class="lc-label" id="launch-repo-label">repo</span>
+      <div class="lc-combo">
+        <button type="button" id="launch-repo" class="lc-field" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="launch-repo-label launch-repo"></button>
+        <p id="launch-trust" class="lc-warn" hidden></p>
+        <div id="launch-repo-pop" class="lc-pop" hidden>
+          <input id="launch-repo-search" class="lc-search" type="search" placeholder="Search repositories" autocomplete="off" spellcheck="false" aria-label="Search repositories" aria-controls="launch-repo-list">
+          <ul id="launch-repo-list" class="lc-list" role="listbox" aria-label="Repositories"></ul>
+        </div>
+      </div>
+    </div>
+    <div class="lc-row lc-top"><label class="lc-label" for="launch-prompt">prompt</label>
+      <div class="lc-prompt">
+        <div id="launch-templates" class="lc-chips lc-templates" role="group" aria-label="Templates" hidden></div>
+        <textarea id="launch-prompt" rows="8" spellcheck="true"></textarea>
+        <div class="lc-attach"><span class="lc-label">attach</span><ul id="launch-files" class="lc-files" aria-label="Attachments"></ul><button type="button" id="launch-browse-files" class="lc-quiet">Browse…</button><span class="lc-faint">Drop files here or paste an image.</span></div>
+      </div>
+    </div>
+    <div class="lc-options">
+      <label>method<select id="launch-method"><option value="background">background</option><option value="terminal">terminal</option></select></label>
+      <label>mode<select id="launch-perm"><option value="default">default</option><option value="manual">ask every time</option><option value="plan">plan</option><option value="accept-edits">accept edits</option><option value="auto">auto</option></select></label>
+      <label>model<select id="launch-model"><option value="default">default</option><option value="opus">opus</option><option value="sonnet">sonnet</option><option value="haiku">haiku</option></select></label>
+      <label class="lc-check"><input id="launch-worktree" type="checkbox"> worktree</label>
+    </div>
+    <p id="launch-note" class="lc-note" hidden></p>
+    <button type="submit" id="launch-go" class="lc-launch">⏎  LAUNCH</button>
+    <pre id="launch-command" class="lc-command" aria-label="Command"></pre>
+    <p id="launch-error" class="lc-error" role="alert" hidden></p>
+    <p class="lc-keys">⌘⏎ launch · esc close</p>
+  </form>
+</dialog>
 
 <div id="task-menu" class="glass task-menu" role="menu" hidden><button type="button" role="menuitem" data-action="orbit">Enter orbit</button><button type="button" role="menuitem" data-action="complete">Complete</button><button type="button" role="menuitem" data-action="reopen">Reopen · Not started</button><button type="button" role="menuitem" data-action="resume">Reopen · In progress</button><button type="button" role="menuitem" data-action="open">Open task ↗</button><button type="button" role="menuitem" data-action="hide">Hide from scene</button></div>
 

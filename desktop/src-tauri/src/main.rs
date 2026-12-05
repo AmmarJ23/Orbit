@@ -19,6 +19,8 @@ mod credentials;
 #[cfg(not(feature = "demo"))]
 mod http;
 #[cfg(not(feature = "demo"))]
+mod launch;
+#[cfg(not(feature = "demo"))]
 mod model;
 #[cfg(not(feature = "demo"))]
 mod redmine;
@@ -145,6 +147,7 @@ fn report_rendering(sample: RenderSample, state: tauri::State<'_, RenderState>) 
 fn main() {
     let builder = tauri::Builder::default()
         .manage(RenderState::default())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(placement_flags())
@@ -183,7 +186,13 @@ fn main() {
         commands::agents_disconnect,
         commands::agents_ack,
         commands::agents_assign,
-        commands::agents_transcript
+        commands::agents_transcript,
+        commands::agents_launch_options,
+        commands::agents_check_repo,
+        commands::agents_launch,
+        commands::agents_attach,
+        commands::agents_stop,
+        commands::agents_save_paste
     ]);
     builder
         .setup(|app| {
