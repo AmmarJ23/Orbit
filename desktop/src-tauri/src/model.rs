@@ -265,7 +265,7 @@ pub enum LaunchMethod {
     #[default]
     Background,
     Terminal,
-    // A new session in the Claude desktop app, through its `claude://code/new` link.
+    // No longer offered. A saved choice loads as Background with `agent_desktop_remote`.
     Desktop,
 }
 // `--permission-mode`; Default passes no flag, so Claude Code's own default applies.
@@ -392,6 +392,8 @@ pub struct Preferences {
     pub agent_launch_worktree: bool,
     pub agent_terminal_app: TerminalApp,
     pub agent_open_in: OpenIn,
+    // Background launches use Remote Control, so the Claude desktop app lists them.
+    pub agent_desktop_remote: bool,
     // Empty: Orbit finds `claude` through your login shell.
     pub agent_claude_path: String,
     pub agent_repositories: Vec<String>,
@@ -479,6 +481,8 @@ struct StoredPreferences {
     #[serde(default)]
     agent_open_in: OpenIn,
     #[serde(default)]
+    agent_desktop_remote: bool,
+    #[serde(default)]
     agent_claude_path: String,
     #[serde(default)]
     agent_repositories: Vec<String>,
@@ -526,12 +530,16 @@ impl From<StoredPreferences> for Preferences {
             agent_gone_minutes: stored.agent_gone_minutes,
             agent_silence_minutes: stored.agent_silence_minutes,
             agent_ignored: stored.agent_ignored,
-            agent_launch_method: stored.agent_launch_method,
+            agent_launch_method: match stored.agent_launch_method {
+                LaunchMethod::Desktop => LaunchMethod::Background,
+                method => method,
+            },
             agent_launch_mode: stored.agent_launch_mode,
             agent_launch_model: stored.agent_launch_model,
             agent_launch_worktree: stored.agent_launch_worktree,
             agent_terminal_app: stored.agent_terminal_app,
             agent_open_in: stored.agent_open_in,
+            agent_desktop_remote: stored.agent_desktop_remote || stored.agent_launch_method == LaunchMethod::Desktop,
             agent_claude_path: stored.agent_claude_path,
             agent_repositories: stored.agent_repositories,
             agent_templates: stored.agent_templates,
@@ -583,6 +591,7 @@ impl Default for Preferences {
             agent_launch_worktree: false,
             agent_terminal_app: TerminalApp::Terminal,
             agent_open_in: OpenIn::Terminal,
+            agent_desktop_remote: false,
             agent_claude_path: String::new(),
             agent_repositories: Vec::new(),
             agent_templates: default_templates(),

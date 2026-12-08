@@ -252,12 +252,16 @@ pub fn full_prompt(prompt: &str, attachments: &[String]) -> String {
     text
 }
 
-pub fn background_args(name: &str, mode: LaunchMode, model: LaunchModel, worktree: bool, prompt: &str) -> Vec<String> {
+pub fn background_args(name: &str, mode: LaunchMode, model: LaunchModel, worktree: bool, remote: bool, prompt: &str) -> Vec<String> {
     // `--worktree [name]` takes an optional value, so it comes before the other options: last,
     // it would take the prompt as the worktree name.
     let mut args = vec!["--bg".to_string()];
     if worktree {
         args.push("--worktree".into());
+    }
+    // `--remote-control [name]` also takes an optional value: always give it one.
+    if remote {
+        args.extend(["--remote-control".into(), name.into()]);
     }
     args.extend(["-n".into(), name.into()]);
     let mode = match mode {
@@ -352,11 +356,6 @@ pub fn entry_idle(entry: &Value) -> bool {
     entry.get("state").and_then(Value::as_str) != Some("working")
         && entry.get("status").and_then(Value::as_str) != Some("busy")
 }
-pub fn background_idle(claude: &Path, short_id: &str) -> bool {
-    background_sessions(claude)
-        .and_then(|list| list.into_iter().find(|entry| entry.get("id").and_then(Value::as_str) == Some(short_id)))
-        .is_some_and(|entry| entry_idle(&entry))
-}
 
 fn encode(text: &str) -> String {
     let mut out = String::new();
@@ -378,17 +377,12 @@ pub fn open_deep_link(folder: &str, prompt: &str) -> Result<(), String> {
 
 // The Claude desktop app's own links (its `claude://` handler, not documented).
 // `resume` imports a Claude Code session into the desktop app's sidebar under the same ID and
-// opens it there. The desktop app reads the session's transcript, so output written after the
-// import shows there too. (`code/new?folder=&q=` only fills in a new session's prompt, which you
-// must send yourself, so Orbit does not use it.)
+// opens it there. The import copies the transcript as it is at that moment, so import only a
+// finished session. (`code/new?folder=&q=` only fills in a new session's prompt, which you must
+// send yourself, so Orbit does not use it.)
+// The desktop app refuses the import ("transcript_missing") until Claude Code has written the
+// session's transcript. The desktop app comes to the front when it opens the link.
 pub fn open_in_desktop(session_id: &str) -> Result<(), String> {
-    desktop_ready(session_id)?;
-    open_resume(session_id)
-}
-// Checks the ID and waits for the transcript. The desktop app refuses the import
-// ("transcript_missing") until Claude Code has written the session's transcript, which can come
-// a few seconds after `claude --bg` returns.
-pub fn desktop_ready(session_id: &str) -> Result<(), String> {
     if session_id.is_empty() || !session_id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
         return Err("This session has no valid ID.".into());
     }
@@ -399,11 +393,6 @@ pub fn desktop_ready(session_id: &str) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    Ok(())
-}
-// Imports the session into the desktop app's sidebar under the same ID. The desktop app comes to
-// the front when it opens the link, even with `open -g`.
-pub fn open_resume(session_id: &str) -> Result<(), String> {
     open_link(&format!("claude://resume?session={session_id}"))
 }
 // Claude Code keeps each transcript at <config>/projects/<folder key>/<session id>.jsonl.
@@ -437,13 +426,6 @@ pub fn last_reply(session_id: &str) -> Option<String> {
         let reply = reply.trim();
         (!reply.is_empty()).then(|| reply.to_string())
     })
-}
-// Brings Orbit's own app to the front through Launch Services, for when the window cannot take
-// the front itself. Does nothing outside an app bundle.
-pub fn activate_orbit() {
-    let Ok(exe) = std::env::current_exe() else { return };
-    let Some(bundle) = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")) else { return };
-    let _ = run(Command::new("/usr/bin/open").arg(bundle), Duration::from_secs(5));
 }
 fn open_link(link: &str) -> Result<(), String> {
     let (ok, _, err) = run(Command::new("/usr/bin/open").arg(link), Duration::from_secs(15))?;

@@ -141,7 +141,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       }
       if (session.shortId) {
         // Open moves a done session to the desktop app when Settings → Agents says so (agents.rs `attach`).
-        const toDesktop = session.state === 'done' && $('agent-open-in')?.value === 'desktop';
+        const toDesktop = session.state === 'done' && !session.remote && $('agent-open-in')?.value === 'desktop';
         const openTip = toDesktop ? 'Move this session to the Claude desktop app' : 'Open this session in a terminal';
         for (const [label, run, tip] of [['Open', attach, openTip], ['Stop', stop, 'Stop this background session']]) {
           const button = document.createElement('button');
@@ -237,6 +237,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
   for (const [id, key] of [['agent-launch-method', 'agentLaunchMethod'], ['agent-launch-mode', 'agentLaunchMode'], ['agent-launch-model', 'agentLaunchModel'], ['agent-console-animation', 'agentConsoleAnimation'], ['agent-terminal-app', 'agentTerminalApp'], ['agent-open-in', 'agentOpenIn']]) {
     $(id).onchange = event => onPreferences({ [key]: event.target.value });
   }
+  $('agent-desktop-remote').onchange = event => onPreferences({ agentDesktopRemote: event.target.checked });
   $('agent-launch-worktree').onchange = event => onPreferences({ agentLaunchWorktree: event.target.checked });
   $('agent-claude-path').onchange = event => onPreferences({ agentClaudePath: event.target.value.trim().slice(0, 1024) });
   $('agent-repositories').onchange = event => onPreferences({
@@ -316,6 +317,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       $('agent-console-animation').value = preferences.agentConsoleAnimation ?? 'grow';
       $('agent-terminal-app').value = preferences.agentTerminalApp ?? 'terminal';
       $('agent-open-in').value = preferences.agentOpenIn ?? 'terminal';
+      $('agent-desktop-remote').checked = Boolean(preferences.agentDesktopRemote);
       $('agent-launch-worktree').checked = Boolean(preferences.agentLaunchWorktree);
       if (document.activeElement !== $('agent-claude-path')) $('agent-claude-path').value = preferences.agentClaudePath ?? '';
       if (document.activeElement !== $('agent-repositories')) $('agent-repositories').value = (preferences.agentRepositories ?? []).join('\n');

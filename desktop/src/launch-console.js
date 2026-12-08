@@ -75,13 +75,12 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
       return { text, command: `open 'claude-cli://open?cwd=${cwd}&q=${q}'` };
     }
     // Same order as launch.rs: `--worktree [name]` must not sit before the prompt.
-    const args = ['--bg', ...(worktree ? ['--worktree'] : []), '-n', sessionName(task)];
+    const remote = preferences.agentDesktopRemote ? ['--remote-control', sessionName(task)] : [];
+    const args = ['--bg', ...(worktree ? ['--worktree'] : []), ...remote, '-n', sessionName(task)];
     if (MODE_FLAGS[mode]) args.push('--permission-mode', MODE_FLAGS[mode]);
     if (model && model !== 'default') args.push('--model', model);
     args.push(text);
-    // The desktop app method also imports the session into the Claude desktop app (agents.rs).
-    const open = method === 'desktop' ? " && open 'claude://resume?session=…'" : '';
-    return { text, command: `cd ${quote(repo.path)} && claude ${args.map(quote).join(' ')}${open}` };
+    return { text, command: `cd ${quote(repo.path)} && claude ${args.map(quote).join(' ')}` };
   }
 
   async function start(request, task) {
@@ -175,7 +174,7 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
     for (const control of [els.mode, els.model, els.worktree]) control.disabled = state.method === 'terminal';
     const notes = [];
     if (state.method === 'terminal') notes.push('Terminal launches open interactive Claude with your own defaults. You press Enter there.');
-    if (state.method === 'desktop') notes.push('Starts at once in the background and opens in the Claude desktop app. When the first turn ends, Orbit stops the background process, so you continue in the desktop app.');
+    if (state.method === 'background' && preferences.agentDesktopRemote) notes.push('Uses Remote Control, so the Claude desktop app lists this session.');
     if (methodForced) notes.push('Claude Code does not trust this folder yet, so this launch uses Terminal. Accept the trust prompt there once.');
     // Without hooks, Orbit asks Claude Code about the background sessions it launched (agents.rs, poll_launched).
     if (LIVE && !options.connected) notes.push(state.method === 'terminal'
@@ -257,7 +256,7 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
     const untrusted = form.repo && !form.repo.trusted;
     els.trust.hidden = !untrusted;
     els.trust.textContent = untrusted ? 'not trusted by Claude Code' : '';
-    // Q23: background and desktop app launches need a trusted folder, so an untrusted one
+    // Q23: background launches need a trusted folder, so an untrusted one
     // launches through Terminal, where Claude asks you to trust it.
     if (untrusted && els.method.value !== 'terminal') { els.method.value = 'terminal'; methodForced = true; }
     else if (!untrusted && methodForced) { els.method.value = preferences.agentLaunchMethod ?? 'background'; methodForced = false; }

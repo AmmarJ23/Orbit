@@ -111,10 +111,9 @@ struct Launched {
     // The background session's short ID, for attach and stop. None for a Terminal launch, and
     // after the desktop app took the session over.
     short_id: Option<String>,
-    // Launched with the Claude desktop app method: opened there at once, and handed over to it
-    // when the first turn ends (see `handover`).
+    // Launched with Remote Control, so the Claude desktop app already lists the session.
     #[serde(default)]
-    desktop: bool,
+    remote: bool,
 }
 // A launch that waits for its session: the first new session in this repository takes its task.
 struct Pending {
@@ -123,7 +122,7 @@ struct Pending {
     repo: String,
     at: u64,
     short_id: Option<String>,
-    desktop: bool,
+    remote: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -195,6 +194,8 @@ pub struct SessionView {
     subagents: u32,
     // The short ID of a background session Orbit launched: it can be opened and stopped.
     short_id: Option<String>,
+    // Started with Remote Control (see Launched).
+    remote: bool,
     lines: Vec<Line>,
 }
 
@@ -235,41 +236,17 @@ struct Inner {
     pending: Vec<Pending>,
     // Saved pasted images, one folder per launch.
     attachments: PathBuf,
-    // When Orbit last checked a desktop launch for handover (see `handover`).
-    handover: HashMap<String, u64>,
-    focus: Focus,
 }
 
-// Orbit's main window, for a desktop launch that must not leave the Claude desktop app in front.
-#[derive(Clone)]
-pub struct Focus {
-    pub focused: Arc<dyn Fn() -> bool + Send + Sync>,
-    pub raise: Arc<dyn Fn() + Send + Sync>,
-}
-
-// Opens a launched session in the desktop app on its own thread (the transcript wait can take a
-// few seconds). The desktop app brings itself to the front when it opens the link. If Orbit was in
-// front just before, Orbit takes the front back, so the launch stays in the background.
-fn open_quietly(focus: &Focus, id: String) {
-    let focus = focus.clone();
-    std::thread::spawn(move || {
-        if launch::desktop_ready(&id).is_err() {
-            return;
-        }
-        let front = (focus.focused)();
-        if launch::open_resume(&id).is_err() || !front {
-            return;
-        }
-        let until = Instant::now() + Duration::from_secs(3);
-        while (focus.focused)() && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        (focus.raise)();
-        std::thread::sleep(Duration::from_millis(300));
-        if !(focus.focused)() {
-            launch::activate_orbit();
-        }
-    });
+// The Claude desktop app puts its own `<system-reminder>` blocks before a prompt. Only the text
+// after them is yours.
+fn typed(prompt: &str) -> &str {
+    let mut text = prompt.trim();
+    while let Some(rest) = text.strip_prefix("<system-reminder>") {
+        let Some((_, after)) = rest.split_once("</system-reminder>") else { return "" };
+        text = after.trim_start();
+    }
+    text
 }
 
 pub struct Agents {
@@ -468,7 +445,6 @@ impl Agents {
         directory: &Path,
         host: Arc<Service>,
         emit: Arc<dyn Fn(Vec<SessionView>) + Send + Sync>,
-        focus: Focus,
     ) -> Result<Arc<Self>, String> {
         let db = Connection::open(directory.join("orbit.sqlite")).map_err(|_| STORAGE_ERROR)?;
         db.busy_timeout(Duration::from_secs(5)).map_err(|_| STORAGE_ERROR)?;
@@ -546,7 +522,7 @@ impl Agents {
             }
         }
         let agents = Arc::new(Self {
-            inner: Mutex::new(Inner { db, sessions, assignments, git: HashMap::new(), pending: Vec::new(), attachments, handover: HashMap::new(), focus }),
+            inner: Mutex::new(Inner { db, sessions, assignments, git: HashMap::new(), pending: Vec::new(), attachments }),
             directory: directory.to_path_buf(),
             host,
             emit,
@@ -678,13 +654,12 @@ impl Agents {
         }
         drop(inner);
         let claude_path = &snapshot.preferences.agent_claude_path;
-        changed |= self.poll_launched(claude_path, &rules, now);
-        changed | self.handover(claude_path, now)
+        changed | self.poll_launched(claude_path, &rules, now)
     }
 
     // Hooks are the main source of session events, but Orbit can be disconnected from Claude
     // Code, and a hook can be missed. For the background sessions it launched, Orbit also asks
-    // `claude agents`, so a finished turn shows as done and a desktop launch is handed over.
+    // `claude agents`, so a finished turn shows as done.
     // Without hooks, Orbit takes the reply from the session's transcript.
     fn poll_launched(&self, claude_path: &str, rules: &Rules, now: u64) -> bool {
         let watched: Vec<(String, String)> = {
@@ -728,51 +703,6 @@ impl Agents {
             }
             inner.save(&id);
             changed = true;
-        }
-        changed
-    }
-
-    // A desktop launch runs in the background and is open in the desktop app. When its turn ends,
-    // Orbit stops the background process, so the desktop app is the only one to continue the
-    // session. Orbit's silence rule can mark a long quiet turn done, so Orbit first asks Claude
-    // Code whether the process is idle, at most every 30 s per session.
-    fn handover(&self, claude_path: &str, now: u64) -> bool {
-        let due: Vec<(String, String)> = {
-            let mut inner = self.inner.lock().unwrap();
-            let due: Vec<(String, String)> = inner
-                .sessions
-                .values()
-                .filter(|s| s.state == AgentState::Done)
-                .filter_map(|s| {
-                    let launched = s.launched.as_ref().filter(|l| l.desktop)?;
-                    Some((s.id.clone(), launched.short_id.clone()?))
-                })
-                .filter(|(id, _)| now.saturating_sub(inner.handover.get(id).copied().unwrap_or(0)) >= 30_000)
-                .collect();
-            for (id, _) in &due {
-                inner.handover.insert(id.clone(), now);
-            }
-            due
-        };
-        if due.is_empty() {
-            return false;
-        }
-        let Ok(claude) = launch::find_claude(claude_path) else { return false };
-        let mut changed = false;
-        for (id, short) in due {
-            if !launch::background_idle(&claude, &short) || launch::stop(&claude, &short).is_err() {
-                continue;
-            }
-            let mut inner = self.inner.lock().unwrap();
-            inner.handover.remove(&id);
-            if let Some(session) = inner.sessions.get_mut(&id) {
-                if let Some(launched) = session.launched.as_mut() {
-                    launched.short_id = None;
-                }
-                inner.append(&id, vec![("result", "Handed over to the Claude desktop app".into())], now_ms());
-                inner.save(&id);
-                changed = true;
-            }
         }
         changed
     }
@@ -987,7 +917,7 @@ impl Agents {
                 repo: repo.root.clone(),
                 at,
                 short_id: None,
-                desktop: false,
+                remote: false,
             });
             drop(inner);
             return Ok(LaunchResult {
@@ -1004,17 +934,17 @@ impl Agents {
             return Err("Claude Code does not trust this folder yet. Launch it with the Terminal method once and accept the trust prompt.".into());
         }
         let claude = launch::find_claude(&snapshot.preferences.agent_claude_path)?;
+        let remote = snapshot.preferences.agent_desktop_remote;
         let args = launch::background_args(
             &launch::session_name(&task),
             request.mode,
             request.model,
             request.worktree,
+            remote,
             &prompt,
         );
         let short = launch::start_background(&claude, &repo.root, &args)?;
         let found = launch::lookup(&claude, &short);
-        // The Claude desktop app method is a background launch that also opens in the desktop app.
-        let desktop = request.method == LaunchMethod::Desktop;
         let mut session_id = found.as_ref().map(|(id, _)| id.clone());
         {
             let mut inner = self.inner.lock().unwrap();
@@ -1030,7 +960,7 @@ impl Agents {
                         session.first_prompt = Some(prompt.chars().take(2000).collect());
                     }
                     session.pin = Some(Pin { task: Some(task.id.clone()), manual: false });
-                    session.launched = Some(Launched { launch_id: request.launch_id.clone(), short_id: Some(short.clone()), desktop });
+                    session.launched = Some(Launched { launch_id: request.launch_id.clone(), short_id: Some(short.clone()), remote });
                     // Without hooks no event reports the prompt (see `poll_launched`).
                     if !connected && session.lines.is_empty() && Rules::from(&snapshot.preferences).keeps("prompt") {
                         inner.append(id, vec![("prompt", self::short(&prompt, 200))], at);
@@ -1053,7 +983,7 @@ impl Agents {
                         Some(id) => {
                             let session = inner.sessions.get_mut(&id).unwrap();
                             session.pin = Some(Pin { task: Some(task.id.clone()), manual: false });
-                            session.launched = Some(Launched { launch_id: request.launch_id.clone(), short_id: Some(short.clone()), desktop });
+                            session.launched = Some(Launched { launch_id: request.launch_id.clone(), short_id: Some(short.clone()), remote });
                             inner.resolve(&id, &snapshot.tasks);
                             inner.save(&id);
                             record(&inner, Some(&short), Some(&id));
@@ -1065,33 +995,20 @@ impl Agents {
                             repo: repo.root.clone(),
                             at,
                             short_id: Some(short.clone()),
-                            desktop,
+                            remote,
                         }),
                     }
                 }
             }
         }
         self.publish();
-        let mut command = launch::command_line(&args);
-        let mut notice = None;
-        if desktop {
-            // The session already runs. Opening waits for its transcript (see
-            // `launch::open_in_desktop`), so it happens on its own thread. With no ID yet, the
-            // session opens when its first event arrives (see `handle`).
-            match &session_id {
-                Some(id) => {
-                    command.push_str(&format!(" && open 'claude://resume?session={id}'"));
-                    open_quietly(&self.inner.lock().unwrap().focus, id.clone());
-                }
-                None => notice = Some("The session runs in the background. It opens in the desktop app when Orbit sees its first event.".into()),
-            }
-        }
+        let command = launch::command_line(&args);
         Ok(LaunchResult {
             method: request.method,
             session_id,
             short_id: Some(short),
             command,
-            notice,
+            notice: None,
             tracked: connected,
             sessions: self.views(),
         })
@@ -1113,12 +1030,16 @@ impl Agents {
     // the background process first, so only one process writes the session, then the desktop
     // app imports it under the same ID. A working or waiting session still has a live turn, and
     // a failed one is dropped when its process ends, so those open in the terminal instead.
+    // A Remote Control session is already in the desktop app, so it also opens in the terminal:
+    // an import would add a second copy there.
     pub fn attach(&self, id: &str) -> Result<(), String> {
         let short = self.short_id(id)?;
         let preferences = self.host.snapshot().preferences;
         let claude = launch::find_claude(&preferences.agent_claude_path)?;
-        let done = self.inner.lock().unwrap().sessions.get(id).is_some_and(|s| s.state == AgentState::Done);
-        if preferences.agent_open_in != OpenIn::Desktop || !done {
+        let movable = self.inner.lock().unwrap().sessions.get(id).is_some_and(|s| {
+            s.state == AgentState::Done && !s.launched.as_ref().is_some_and(|l| l.remote)
+        });
+        if preferences.agent_open_in != OpenIn::Desktop || !movable {
             return launch::attach(&claude, &short, preferences.agent_terminal_app, &self.directory.join("agent-launch"));
         }
         launch::stop(&claude, &short)?;
@@ -1295,6 +1216,7 @@ fn view(session: &Session) -> SessionView {
         updated: session.updated,
         subagents: session.subagents,
         short_id: session.launched.as_ref().and_then(|l| l.short_id.clone()),
+        remote: session.launched.as_ref().is_some_and(|l| l.remote),
         lines: session.lines[from..].to_vec(),
     }
 }
@@ -1380,12 +1302,6 @@ impl Inner {
         if name == "SessionEnd" {
             // A done session stays for its lifetime; the others end with the session.
             let Some(session) = self.sessions.get_mut(&id) else { return false };
-            // A desktop launch still runs in the background until Orbit hands it over. When the
-            // desktop app opens the session, it starts its own check process on the same ID, and
-            // that process ends at once. Its SessionEnd must not end the background session.
-            if session.launched.as_ref().is_some_and(|l| l.desktop && l.short_id.is_some()) {
-                return false;
-            }
             if session.state == AgentState::Done {
                 session.ended = true;
                 self.save(&id);
@@ -1418,10 +1334,7 @@ impl Inner {
                 );
                 let session = self.sessions.get_mut(&id).unwrap();
                 session.pin = Some(Pin { task: Some(pending.task_id), manual: false });
-                session.launched = Some(Launched { launch_id: pending.launch_id, short_id: pending.short_id, desktop: pending.desktop });
-                if pending.desktop {
-                    open_quietly(&self.focus, id.clone());
-                }
+                session.launched = Some(Launched { launch_id: pending.launch_id, short_id: pending.short_id, remote: pending.remote });
             }
         } else if prompt {
             // The branch can change between prompts.
@@ -1462,12 +1375,14 @@ impl Inner {
         match name {
             "SessionStart" => {}
             "UserPromptSubmit" => {
-                let text = text_of(event, "prompt").unwrap_or("");
+                let text = typed(text_of(event, "prompt").unwrap_or(""));
                 if session.first_prompt.is_none() && !text.trim().is_empty() {
                     session.first_prompt = Some(text.chars().take(2000).collect());
                 }
                 session.state = AgentState::Working;
-                lines.push(("prompt", short(text, 200)));
+                if !text.is_empty() {
+                    lines.push(("prompt", short(text, 200)));
+                }
             }
             "PreToolUse" => {
                 let call = tool_call(event, &cwd);

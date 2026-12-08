@@ -239,8 +239,6 @@ fn main() {
                 }
                 // Real Claude Code sessions read from the hook inbox (agents.rs).
                 let handle = app.handle().clone();
-                let focused = app.handle().clone();
-                let raise = app.handle().clone();
                 let tracking = live.clone().and_then(|service| {
                     let directory = app
                         .path()
@@ -252,19 +250,6 @@ fn main() {
                         std::sync::Arc::new(move |sessions| {
                             let _ = handle.emit_to("main", "orbit://agents", sessions);
                         }),
-                        agents::Focus {
-                            focused: std::sync::Arc::new(move || {
-                                focused
-                                    .get_webview_window("main")
-                                    .and_then(|window| window.is_focused().ok())
-                                    .unwrap_or(false)
-                            }),
-                            raise: std::sync::Arc::new(move || {
-                                if let Some(window) = raise.get_webview_window("main") {
-                                    let _ = window.set_focus();
-                                }
-                            }),
-                        },
                     )
                 });
                 if let Ok(tracking) = &tracking {
