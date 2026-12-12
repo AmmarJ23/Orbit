@@ -5,6 +5,7 @@
 // follow the Claude Code CLI. Drag to look around. See DISCUSSION.md, "Agents".
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { arrange, boardLayout, byUrgency, centreMode, listMode } from './session-board.js';
 
 const deg = THREE.MathUtils.degToRad;
 const S = 0.1; // Room units are metres; one metre is a tenth of a scene unit.
@@ -23,6 +24,8 @@ const LAUNCH = { w: 0.44, h: 0.22, tex: [800, 400] };
 // The planet screen's reticle, in HUD pixels: its centre, and the square its turning ring fills.
 const RETICLE = { x: PLANET.tex[0] / 2, y: PLANET.tex[1] / 2 + 20, ring: 264, colour: 'rgba(156,200,255,0.75)' };
 const LIVE = { h: 64 }; // The strip of a status screen that moves, in screen pixels.
+const SPLIT = 0.36; // The planet's share of the centre screen when the session board is beside it.
+const BOARD = { top: 74, footer: 44, margin: 16 }; // HUD pixels.
 const REDRAW = 0.12; // Seconds between redraws of a screen that animates.
 const SLOTS = STATUS.order.length;
 const LOG_ROWS = Math.floor((STATUS.tex[1] - 70) / 28);
@@ -72,6 +75,7 @@ function clip(ctx, text, width) {
   }
   return text.slice(0, fits) + '…';
 }
+const whereText = session => [session.taskName ?? 'No task', session.branch ? `${session.repo} ⎇ ${session.branch}` : session.repo, session.elapsed, session.demo ? 'demo' : null].filter(Boolean).join(' · ');
 const elapsedText = started => {
   const minutes = Math.max(0, Math.round((Date.now() - started) / 60000));
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
@@ -628,6 +632,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     cap.userData.action = { type: 'key', ...action };
     keys.push(cap);
     group.add(housingBox, cap);
+    return cap;
   }
   function lamp(group, x, map, colour) {
     const housingBox = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.032, 0.008), frame);
@@ -700,20 +705,20 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
 
   // Status screens. Each strip has TRK (track this session's planet), LOG (the full transcript on
   // this screen), ACK (dismiss a done or failed session), ASN (assign the session to the tracked
-  // planet; again to unassign) and a lamp that shows the session's state.
+  // planet; again to unassign), PIN (keep this session on this screen; again to release it) and a
+  // lamp that shows the session's state.
   const range = place => place < 0 ? [-outward(-place), -outward(-place - 1)] : [outward(place - 1), outward(place)];
   const stateLegend = { working: 'RUN', waiting: 'ASK', done: 'DONE', failed: 'FAIL' };
   const stateLamps = Object.fromEntries([...Object.keys(STATE), 'idle'].map(state => [state, wideLegend(stateLegend[state] ?? 'IDLE', '#ffffff', '#06080c')]));
+  const pinLegends = [wideLegend('PIN'), wideLegend('PIN', '#10151f', CLAUDE)];
   const screens = STATUS.order.map((place, slot) => {
     const [a, b] = range(place);
     const screen = consoleScreen(a, b, { tex: STATUS.tex });
     screen.glass.userData.action = { type: 'session', slot };
     const width = strip(a, b, `MFD ${slot + 1}`);
     const bar = mount(a, b, 0.5, 0.5);
-    softKey(bar, -width / 2 + 0.25, 'TRK', { key: 'track', slot });
-    softKey(bar, -width / 2 + 0.31, 'LOG', { key: 'log', slot });
-    softKey(bar, -width / 2 + 0.37, 'ACK', { key: 'ack', slot });
-    softKey(bar, -width / 2 + 0.43, 'ASN', { key: 'assign', slot });
+    const [, , , , pinKey] = [['TRK', 'track'], ['LOG', 'log'], ['ACK', 'ack'], ['ASN', 'assign'], ['PIN', 'pin']]
+      .map(([label, key], i) => softKey(bar, -width / 2 + 0.21 + i * 0.052, label, { key, slot }));
     const lampMaterial = lamp(bar, width / 2 - 0.06, stateLamps.idle, '#ffffff');
     // What moves on the screen (the spinner, the waiting light) sits on its own thin strip, so the
     // full screen uploads only when its text changes.
@@ -729,11 +734,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
         liveMesh.geometry.dispose();
         liveMesh.geometry = span(a, b, 0.003, low, high, [0, 1], [1 - (y + LIVE.h) / STATUS.tex[1], 1 - y / STATUS.tex[1]]);
       } };
-    return Object.assign(screen, { live, session: null, key: '', content: '', log: [], full: false, nextLine: 2 + slot * 0.7, lampMaterial, phase: slot * 0.9 });
+    return Object.assign(screen, { live, slot, group: [], session: null, chosen: null, pinKey, key: '', content: '', log: [], full: false, nextLine: 2 + slot * 0.7, lampMaterial, phase: slot * 0.9 });
   });
 
   // Planet screen: a render target fed by a camera that tracks the chosen planet, with a HUD over
-  // it. Its strip has the step and fly keys and a camera lamp.
+  // it. Its strip has the step and fly keys, BOARD (swap the planet and the session board) and a
+  // camera lamp.
   const feed = new THREE.WebGLRenderTarget(640, 358, { samples: 2 });
   const planetScreen = consoleScreen(-half, half, { map: feed.texture });
   planetScreen.glass.userData.action = { type: 'planet' };
@@ -750,9 +756,10 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   });
   ringTexture.center.set(0.5, 0.5);
   ringTexture.anisotropy = 4;
-  const ringSpan = [RETICLE.x - RETICLE.ring / 2, RETICLE.x + RETICLE.ring / 2].map(x => x / PLANET.tex[0]);
+  const ringSpan = centre => [centre - RETICLE.ring / 2, centre + RETICLE.ring / 2].map(x => x / PLANET.tex[0]);
   const ringRise = [RETICLE.y + RETICLE.ring / 2, RETICLE.y - RETICLE.ring / 2].map(y => 1 - y / PLANET.tex[1]);
-  const ringMesh = new THREE.Mesh(span(-half, half, 0.0035, low, high, ringSpan, ringRise), new THREE.MeshBasicMaterial({ map: ringTexture, transparent: true, toneMapped: false, depthWrite: false, side: THREE.DoubleSide }));
+  const ringGeometry = Object.fromEntries([['planet', RETICLE.x], ['both', PLANET.tex[0] * SPLIT / 2]].map(([mode, x]) => [mode, span(-half, half, 0.0035, low, high, ringSpan(x), ringRise)]));
+  const ringMesh = new THREE.Mesh(ringGeometry.planet, new THREE.MeshBasicMaterial({ map: ringTexture, transparent: true, toneMapped: false, depthWrite: false, side: THREE.DoubleSide }));
   ringMesh.renderOrder = 1; // Over the HUD.
   body.add(hudMesh, ringMesh);
   {
@@ -761,6 +768,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     softKey(bar, -0.07, '◀', { key: 'step', direction: -1 });
     softKey(bar, 0, 'FLY', { key: 'focus' });
     softKey(bar, 0.07, '▶', { key: 'step', direction: 1 });
+    softKey(bar, 0.16, 'BOARD', { key: 'board' });
     const material = lamp(bar, 0.33, wideLegend('CAM', '#ffffff', '#06080c'), LAMP.green);
     buttons.push({ material, colour: new THREE.Color(LAMP.green), mode: 'steady', phase: 0 });
   }
@@ -892,6 +900,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       ctx.fillStyle = INK.faint;
       ctx.font = `24px ${FONT}`;
       ctx.fillText('✻ standing by', 40, H / 2);
+    } else if (!screen.full && screen.group.length > 1) {
+      drawShared(ctx, screen, W, H);
     } else if (screen.full) {
       // LOG: the stored transcript a page at a time, newest page first. Each LOG press shows the
       // page before; after the oldest page it goes back to the normal view.
@@ -922,7 +932,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       ctx.fillText(clip(ctx, session.title, W - 330), 62, 54);
       ctx.font = `17px ${FONT}`;
       ctx.fillStyle = INK.dim;
-      ctx.fillText(clip(ctx, [session.taskName ?? 'No task', session.branch ? `${session.repo} ⎇ ${session.branch}` : session.repo, session.elapsed, session.demo ? 'demo' : null].filter(Boolean).join(' · '), W - 56), 28, 86);
+      ctx.fillText(clip(ctx, whereText(session), W - 56), 28, 86);
       ctx.strokeStyle = INK.rule;
       ctx.beginPath(); ctx.moveTo(28, 102); ctx.lineTo(W - 28, 102); ctx.stroke();
       // Transcript: the last lines that fit, newest at the bottom.
@@ -938,10 +948,18 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       }
     }
     // Screens whose session is on the tracked planet get an accent frame.
-    if (session?.taskId && session.taskId === targetId) {
+    if (session?.taskId && session.taskId === targetId && (screen.full || screen.group.length === 1)) {
       ctx.strokeStyle = CLAUDE;
       ctx.lineWidth = 14;
       ctx.strokeRect(7, 7, W - 14, H - 14);
+    }
+    // A session picked on the board goes to the screen you select next.
+    if (picked) {
+      ctx.fillStyle = CLAUDE;
+      ctx.fillRect(0, H - 52, W, 52);
+      ctx.fillStyle = '#10151f';
+      ctx.font = `bold 22px ${FONT}`;
+      ctx.fillText(session?.id === picked && screen.group.length === 1 ? 'Keep it here' : 'Show it here', 28, H - 18);
     }
     scanlines(ctx, W, H);
     screen.texture.needsUpdate = true;
@@ -983,6 +1001,29 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     ctx.translate(0, live.y);
     ctx.globalCompositeOperation = 'source-over';
     live.texture.needsUpdate = true;
+  }
+  // Finished sessions on one screen: a tile each, with its last line. The soft keys act on the chosen
+  // tile, which has a lighter background.
+  const tileHeight = count => (STATUS.tex[1] - 10) / count;
+  function drawShared(ctx, screen, W, H) {
+    ctx.fillStyle = STATE.done.colour;
+    ctx.fillRect(0, 0, W, 10);
+    const height = tileHeight(screen.group.length);
+    screen.group.forEach((session, i) => {
+      const top = 10 + i * height, y = top + height / 2;
+      if (session.id === screen.session.id) { ctx.fillStyle = '#283650'; ctx.fillRect(0, top, W, height); }
+      if (i) { ctx.fillStyle = INK.rule; ctx.fillRect(0, top, W, 2); }
+      ctx.fillStyle = STATE.done.colour;
+      ctx.beginPath(); ctx.arc(38, y - 33, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.font = `18px ${FONT}`;
+      ctx.fillText(clip(ctx, session.last ?? '', W - 90), 62, y + 38);
+      ctx.fillStyle = INK.dim;
+      ctx.fillText(clip(ctx, whereText(session), W - 90), 62, y + 6);
+      ctx.font = `bold 22px ${FONT}`;
+      ctx.fillStyle = INK.text;
+      ctx.fillText(clip(ctx, session.title, W - 90), 62, y - 25);
+      if (session.taskId && session.taskId === targetId) { ctx.fillStyle = CLAUDE; ctx.fillRect(0, top, 10, height); }
+    });
   }
   const overlays = new Map(); // Scanlines and vignette, drawn once for each screen size.
   function scanlines(ctx, W, H) {
@@ -1052,6 +1093,15 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   let sessions = [];
   let taskName = () => null;
   let targetId = null;
+  // The centre screen and the status screens' choices. Pins last until you quit Orbit,
+  // the BOARD key's choice until you leave the room.
+  let centreChoice = 'auto';
+  let share = true;
+  let override = null; // The BOARD key's choice, over the setting.
+  let picked = null; // A session selected on the board, waiting for a screen.
+  let page = 0;
+  let pins = screens.map(() => null);
+  const mode = () => override ?? centreMode(centreChoice, sessions.length, SLOTS);
   const list = () => targets();
   const current = () => list().find(target => target.id === targetId) ?? null;
   function chooseDefault() {
@@ -1071,35 +1121,48 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   function drawHud() {
     const { ctx } = hud;
     const [W, H] = PLANET.tex;
+    const now = mode();
     ctx.clearRect(0, 0, W, H);
+    if (now !== 'board') drawTracking(ctx, now === 'both' ? Math.round(W * SPLIT) : W, H);
+    if (now !== 'planet') drawBoard(ctx, boardBox(now), W, H);
+    ctx.fillStyle = 'rgba(0,0,0,0.06)';
+    for (let line = 0; line < H; line += 3) ctx.fillRect(0, line, W, 1);
+    hud.texture.needsUpdate = true;
+  }
+  // The planet's part of the HUD: the full screen, or a narrow part with the board beside it.
+  function drawTracking(ctx, W, H) {
+    const narrow = W < PLANET.tex[0];
     const all = list();
     const target = current();
     // Top bar: the CLI mark, what is tracked, and its place in the list.
     ctx.fillStyle = 'rgba(10,15,24,0.72)';
     ctx.fillRect(0, 0, W, 70);
-    ctx.font = `bold 26px ${FONT}`;
+    ctx.font = `bold ${narrow ? 20 : 26}px ${FONT}`;
     ctx.fillStyle = CLAUDE;
-    ctx.fillText('✻', 26, 45);
-    ctx.fillStyle = INK.faint;
-    ctx.fillText('TRACKING', 62, 45);
+    ctx.fillText('✻', narrow ? 16 : 26, 45);
+    let offset = narrow ? 42 : 62;
+    if (!narrow) {
+      ctx.fillStyle = INK.faint;
+      ctx.fillText('TRACKING', offset, 45);
+      offset += ctx.measureText('TRACKING  ').width;
+    }
     ctx.fillStyle = INK.text;
-    const offset = 62 + ctx.measureText('TRACKING  ').width;
-    ctx.fillText(clip(ctx, target?.title ?? 'No planets in the system', W - offset - 120), offset, 45);
+    ctx.fillText(clip(ctx, target?.title ?? 'No planets in the system', W - offset - (narrow ? 84 : 120)), offset, 45);
     ctx.textAlign = 'right';
     ctx.fillStyle = INK.faint;
-    if (target) ctx.fillText(`${all.findIndex(item => item.id === target.id) + 1}/${all.length}`, W - 26, 45);
+    if (target) ctx.fillText(`${all.findIndex(item => item.id === target.id) + 1}/${all.length}`, W - (narrow ? 14 : 26), 45);
     ctx.textAlign = 'left';
     // Reticle: corner brackets. The ring of ticks inside them is its own mesh.
     ctx.strokeStyle = RETICLE.colour;
     ctx.lineWidth = 3;
-    const cx = RETICLE.x, cy = RETICLE.y, r = 150;
+    const cx = W / 2, cy = RETICLE.y, r = 150;
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       ctx.beginPath();
       ctx.moveTo(cx + sx * r, cy + sy * (r - 40)); ctx.lineTo(cx + sx * r, cy + sy * r); ctx.lineTo(cx + sx * (r - 40), cy + sy * r);
       ctx.stroke();
     }
-    // Arrows to step through the planets.
-    if (all.length > 1) for (const [x, glyph] of [[60, '◀'], [W - 60, '▶']]) {
+    // Arrows to step through the planets. The narrow view leaves them to the keys on the strip.
+    if (all.length > 1 && !narrow) for (const [x, glyph] of [[60, '◀'], [W - 60, '▶']]) {
       ctx.fillStyle = 'rgba(10,15,24,0.6)';
       ctx.beginPath(); ctx.arc(x, cy, 38, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = INK.text;
@@ -1111,23 +1174,89 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     // Bottom bar: the sessions on this planet, by state.
     ctx.fillStyle = 'rgba(10,15,24,0.72)';
     ctx.fillRect(0, H - 62, W, 62);
-    ctx.font = `21px ${FONT}`;
+    ctx.font = `${narrow ? 17 : 21}px ${FONT}`;
     const here = target ? sessions.filter(session => session.taskId === target.id) : [];
-    let x = 26;
-    if (!here.length) { ctx.fillStyle = INK.faint; ctx.fillText(target ? 'No agents here · launch one below' : '', x, H - 24); }
+    let x = narrow ? 16 : 26;
+    if (!here.length) { ctx.fillStyle = INK.faint; ctx.fillText(!target ? '' : narrow ? 'No agents here' : 'No agents here · launch one below', x, H - 24); }
     for (const state of Object.keys(STATE)) {
       const n = here.filter(session => session.state === state).length;
       if (!n) continue;
       ctx.fillStyle = STATE[state].colour;
-      ctx.beginPath(); ctx.arc(x + 8, H - 31, 8, 0, Math.PI * 2); ctx.fill();
-      const text = `${n} ${STATE[state].label.toLowerCase()}`;
-      ctx.fillText(text, x + 24, H - 24);
-      x += 24 + ctx.measureText(text).width + 30;
+      if (!narrow) { ctx.beginPath(); ctx.arc(x + 8, H - 31, 8, 0, Math.PI * 2); ctx.fill(); x += 24; }
+      const text = `${n} ${narrow ? stateLegend[state] : STATE[state].label.toLowerCase()}`;
+      ctx.fillText(text, x, H - 24);
+      x += ctx.measureText(text).width + (narrow ? 18 : 30);
     }
-    if (target) { ctx.textAlign = 'right'; ctx.fillStyle = INK.faint; ctx.fillText('click to fly there', W - 44, H - 24); ctx.textAlign = 'left'; }
-    ctx.fillStyle = 'rgba(0,0,0,0.06)';
-    for (let line = 0; line < H; line += 3) ctx.fillRect(0, line, W, 1);
-    hud.texture.needsUpdate = true;
+    if (target && !narrow) { ctx.textAlign = 'right'; ctx.fillStyle = INK.faint; ctx.fillText('click to fly there', W - 44, H - 24); ctx.textAlign = 'left'; }
+  }
+
+  // The session board: every session in one list, the most urgent first. Select a row, then the
+  // screen that should show it.
+  function boardBox(now) {
+    const [W, H] = PLANET.tex;
+    const left = now === 'both' ? Math.round(W * SPLIT) : 0;
+    return { left, ...boardLayout({ x: left + BOARD.margin, width: W - left - BOARD.margin * 2, top: BOARD.top, height: H - BOARD.top - BOARD.footer, count: sessions.length, page, wide: now === 'board' }) };
+  }
+  const slotOf = id => screens.findIndex(screen => screen.group.some(session => session.id === id));
+  function drawBoard(ctx, box, W, H) {
+    const { left } = box;
+    const narrow = left > 0;
+    const background = ctx.createLinearGradient(0, 0, 0, H);
+    background.addColorStop(0, '#18212f'); background.addColorStop(1, '#111824');
+    ctx.fillStyle = background;
+    ctx.fillRect(left, 0, W - left, H);
+    if (narrow) { ctx.fillStyle = INK.rule; ctx.fillRect(left, 0, 2, H); }
+    ctx.font = `bold ${narrow ? 21 : 26}px ${FONT}`;
+    ctx.fillStyle = INK.text;
+    ctx.fillText(`${sessions.length} ${sessions.length === 1 ? 'SESSION' : 'SESSIONS'}`, left + 26, 45);
+    ctx.font = `${narrow ? 16 : 20}px ${FONT}`;
+    ctx.textAlign = 'right';
+    let right = W - 26;
+    for (const state of ['done', 'working', 'failed', 'waiting']) {
+      const n = sessions.filter(session => session.state === state).length;
+      if (!n) continue;
+      const text = `${n} ${state}`;
+      ctx.fillStyle = STATE[state].colour;
+      ctx.fillText(text, right, 44);
+      right -= ctx.measureText(text).width + 18;
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = INK.rule;
+    ctx.fillRect(left + 26, 62, W - left - 52, 1);
+
+    const size = Math.min(23, Math.round(box.row * 0.6));
+    const detailed = !narrow && box.columns === 1;
+    sessions.slice(box.first, box.first + box.per).forEach((session, i) => {
+      const { x, y } = box.place(i);
+      const base = y + box.row / 2 + size * 0.36, end = x + box.columnWidth - (box.columns > 1 ? 24 : 10);
+      const slot = slotOf(session.id);
+      if (session.id === picked) { ctx.fillStyle = 'rgba(217,119,87,0.32)'; ctx.fillRect(x, y + 1, box.columnWidth, box.row - 2); }
+      ctx.font = `bold ${size - 4}px ${FONT}`;
+      ctx.fillStyle = STATE[session.state].colour;
+      ctx.fillText(stateLegend[session.state], x + 10, base);
+      ctx.textAlign = 'right';
+      if (slot >= 0) { ctx.fillStyle = pins[slot] === session.id ? CLAUDE : INK.faint; ctx.fillText(`MFD ${slot + 1}`, end, base); }
+      ctx.font = `${size - 3}px ${FONT}`;
+      ctx.fillStyle = INK.dim;
+      if (detailed) ctx.fillText(elapsedText(session.started), end - 90, base);
+      ctx.textAlign = 'left';
+      const start = x + 70, middle = x + box.columnWidth * 0.54;
+      if (detailed) ctx.fillText(clip(ctx, `${session.taskLabel ?? taskName(session.taskId) ?? 'No task'} · ${session.repo}`, end - 170 - middle), middle, base);
+      ctx.font = `${session.state === 'waiting' ? 'bold ' : ''}${size}px ${FONT}`;
+      ctx.fillStyle = INK.text;
+      ctx.fillText(clip(ctx, session.title, (detailed ? middle - 20 : end - 76) - start), start, base);
+    });
+
+    ctx.font = `18px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = INK.text;
+    const pages = box.pages > 1 ? `${box.page + 1}/${box.pages} ▶` : '';
+    ctx.fillText(pages, W - 26, H - 16);
+    ctx.textAlign = 'left';
+    const chosen = sessions.find(session => session.id === picked);
+    ctx.fillStyle = chosen ? CLAUDE : INK.faint;
+    const hint = chosen ? 'Now select the screen to show it on' : sessions.length ? 'Select a session to put it on a screen' : 'No sessions yet';
+    ctx.fillText(clip(ctx, hint, W - left - 60 - (pages ? 90 : 0)), left + 26, H - 16);
   }
 
   // The line under the button: what the next press does, or how the last launch went.
@@ -1197,6 +1326,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     launch.texture.needsUpdate = true;
   }
 
+  const offScreen = () => sessions.filter(session => slotOf(session.id) < 0).length;
   // The left console's small display: sessions by state, in the CLI's type.
   function drawMini(time) {
     const { ctx } = mini;
@@ -1207,22 +1337,9 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     ctx.fillStyle = INK.text; ctx.fillText('AGENTS', 40, 30);
     ctx.textAlign = 'right'; ctx.fillStyle = INK.faint; ctx.fillText(String(sessions.length), W - 14, 30); ctx.textAlign = 'left';
     ctx.font = `17px ${FONT}`;
-    // Past six sessions, the extra count and every session in one short line each.
-    const extra = sessions.length - SLOTS;
-    if (extra > 0) {
-      ctx.fillStyle = CLAUDE; ctx.fillText(`+${extra}`, 150, 30);
-      ctx.font = `13px ${FONT}`;
-      sessions.slice(0, 9).forEach((session, i) => {
-        ctx.fillStyle = STATE[session.state].colour;
-        ctx.fillText('●', 14, 54 + i * 15);
-        ctx.fillStyle = INK.dim;
-        ctx.fillText(clip(ctx, session.title, W - 44), 32, 54 + i * 15);
-      });
-      ctx.globalAlpha = 1;
-      scanlines(ctx, W, H);
-      mini.texture.needsUpdate = true;
-      return;
-    }
+    // Sessions that no screen shows.
+    const extra = offScreen();
+    if (extra) { ctx.fillStyle = CLAUDE; ctx.fillText(`+${extra}`, 150, 30); }
     Object.keys(STATE).forEach((state, i) => {
       const n = sessions.filter(session => session.state === state).length;
       const y = 64 + i * 32;
@@ -1241,17 +1358,19 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // changes: uploading a canvas to the GPU stalls WebKit for about 3 ms, so all of them at once drop
   // frames. `beat` counts the steps of the parts that animate.
   const beat = time => Math.floor(time / REDRAW);
-  const contentOf = ({ session, log }) => JSON.stringify([session.id, session.state, session.title, session.taskName, session.branch, session.repo, session.elapsed, session.demo, log]);
+  const contentOf = ({ session, group, log }) => JSON.stringify([session.id, group.map(item => [item.id, item.state, item.title, item.taskName, item.branch, item.repo, item.elapsed, item.demo, item.last]), log]);
   function screenKey(screen) {
     const { session, full } = screen;
-    if (!session) return 'idle';
-    return `${full ? `${full.page}/${full.lines.length}` : ''}|${Boolean(session.taskId) && session.taskId === targetId}|${screen.content}`;
+    if (!session) return `idle|${picked}`;
+    return `${full ? `${full.page}/${full.lines.length}` : ''}|${screen.group.map(item => Boolean(item.taskId) && item.taskId === targetId)}|${picked}|${screen.content}`;
   }
   function hudKey() {
     const all = list();
     const index = all.findIndex(target => target.id === targetId);
     const here = index < 0 ? [] : sessions.filter(session => session.taskId === targetId).map(session => session.state).sort();
-    return JSON.stringify([targetId, all[index]?.title, index, all.length, here]);
+    const now = mode();
+    const rows = now === 'planet' ? null : sessions.map(session => [session.id, session.state, session.title, session.taskLabel ?? taskName(session.taskId), session.repo, elapsedText(session.started), slotOf(session.id), pins.includes(session.id)]);
+    return JSON.stringify([now, now === 'board' ? null : [targetId, all[index]?.title, index, all.length, here], rows, rows && [picked, page]]);
   }
   function launchKey(time) {
     const state = launcher.panel(targetId);
@@ -1259,9 +1378,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       launchState.flash > 0, Math.floor(time * 2) % 2, state.armed && Math.floor(time * 4) % 2, launchFooter(state)]);
   }
   function miniKey(time) {
-    if (sessions.length > SLOTS) return JSON.stringify(sessions.map(session => [session.state, session.title]));
     const states = sessions.map(session => session.state).sort();
-    return `${states}|${states.includes('waiting') ? beat(time) : ''}`;
+    return `${states}|${offScreen()}|${states.includes('waiting') ? beat(time) : ''}`;
   }
   const displays = [
     ...screens.map(screen => ({ mesh: screen.glass, key: () => screenKey(screen), draw: time => drawScreen(screen, time) })),
@@ -1295,20 +1413,28 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     }
   }
 
-  // Sessions: waiting, then failed, working and done, the most recent first in each state. The top
-  // six get screens. A session keeps its screen while it stays in the top six; a new one takes the
-  // free screen nearest the centre. The rest are a count on the side console's display.
+  // Sessions: session-board.js chooses the screens. The board and the side console's display cover
+  // the ones that no screen shows.
   function setSessions(next, nameOf) {
-    sessions = next;
+    sessions = [...next].sort(byUrgency);
     taskName = nameOf;
-    const order = { waiting: 0, failed: 1, working: 2, done: 3 };
-    const recent = session => session.updated ?? session.started;
-    const top = [...next].sort((a, b) => order[a.state] - order[b.state] || recent(b) - recent(a)).slice(0, SLOTS);
-    const ids = new Set(top.map(session => session.id));
-    for (const screen of screens) if (screen.session && !ids.has(screen.session.id)) { screen.session = null; screen.key = ''; screen.full = false; }
-    for (const session of top) {
-      const screen = screens.find(item => item.session?.id === session.id) ?? screens.find(item => !item.session);
-      screen.session = { ...session, taskName: session.taskLabel ?? taskName(session.taskId), elapsed: elapsedText(session.started) };
+    const here = new Set(next.map(session => session.id));
+    pins = pins.map(id => here.has(id) ? id : null);
+    if (!here.has(picked)) picked = null;
+    fillScreens();
+  }
+  const shownNow = () => screens.map(screen => screen.group.map(session => session.id));
+  function fillScreens(shown = shownNow()) {
+    const groups = arrange({ sessions, shown, pins, share });
+    for (const screen of screens) {
+      const before = screen.session?.id;
+      screen.group = groups[screen.slot].map(session => ({
+        ...session, taskName: session.taskLabel ?? taskName(session.taskId), elapsed: elapsedText(session.started), last: (session.lines ?? demoLog(session)).at(-1)?.text,
+      }));
+      const session = screen.session = screen.group.find(item => item.id === screen.chosen) ?? screen.group[0] ?? null;
+      screen.pinKey.material.map = pinLegends[session && pins[screen.slot] === session.id ? 1 : 0];
+      if (session?.id !== before) screen.full = false;
+      if (!session) { screen.key = screen.content = ''; continue; }
       if (session.lines) screen.log = session.lines;
       else {
         const key = `${session.id}:${session.state}`;
@@ -1317,6 +1443,21 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       screen.content = contentOf(screen);
     }
   }
+  // Puts a session on a screen and keeps it there. If it already had a screen of its own, the two
+  // screens swap.
+  function putOn(slot, id) {
+    const shown = shownNow();
+    const from = shown.findIndex(ids => ids.length === 1 && ids[0] === id);
+    if (from >= 0 && from !== slot) { shown[from] = shown[slot]; pins[from] = pins[slot]; }
+    shown[slot] = [id];
+    pins[slot] = id;
+    fillScreens(shown);
+  }
+  function setScreens({ centre: choice, finished }) {
+    centreChoice = ['planet', 'board', 'both'].includes(choice) ? choice : 'auto';
+    share = finished !== 'single';
+    fillScreens();
+  }
 
   // The tracking camera swings slowly round the planet on its lit side and eases between targets.
   const aim = new THREE.Vector3();
@@ -1324,12 +1465,26 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const toCore = new THREE.Vector3();
   const wanted = new THREE.Vector3();
   let snap = true;
+  // Fits the planet feed and the reticle to what the centre screen shows.
+  let fitted = 'planet';
+  function fitCentre() {
+    const now = mode();
+    if (now === fitted) return;
+    fitted = now;
+    snap = true;
+    ringMesh.visible = now !== 'board';
+    if (now === 'board') return;
+    ringMesh.geometry = ringGeometry[now];
+    const { width, height } = feed;
+    if (now === 'both') tracker.setViewOffset(width, height, width * (1 - SPLIT) / 2, 0, width, height);
+    else tracker.clearViewOffset();
+  }
   function track(delta, time) {
     if (!targetId || !anchorOf(targetId, aim, info)) return;
     toCore.copy(centre).sub(aim).setY(0);
     if (toCore.lengthSq() < 1e-6) toCore.set(0, 0, 1);
     toCore.normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, 0.6 + Math.sin(time * 0.12) * 0.45);
-    wanted.copy(toCore).multiplyScalar(Math.cos(0.35)).setY(Math.sin(0.35)).multiplyScalar(info.radius * 4 + 0.9).add(aim);
+    wanted.copy(toCore).multiplyScalar(Math.cos(0.35)).setY(Math.sin(0.35)).multiplyScalar((info.radius * 4 + 0.9) * (fitted === 'both' ? 1.35 : 1)).add(aim);
     const k = snap ? 1 : 1 - Math.exp(-delta * 2.5);
     tracker.position.lerp(wanted, k);
     trackerAim.lerp(aim, snap ? 1 : 1 - Math.exp(-delta * 4));
@@ -1397,6 +1552,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     clock = time;
     pose(delta);
     chooseDefault();
+    fitCentre();
     track(delta, time);
     for (const screen of screens) {
       const state = screen.session?.state;
@@ -1441,7 +1597,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // Draws the planet feed. The screen it lands on is hidden for that pass.
   let odd = false;
   function render(renderer) {
-    if (!room.visible || !targetId || !frustum.intersectsObject(planetScreen.glass)) return;
+    if (!room.visible || !targetId || fitted === 'board' || !frustum.intersectsObject(planetScreen.glass)) return;
     odd = !odd;
     if (!odd) return;
     planetScreen.glass.visible = false;
@@ -1474,7 +1630,9 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       if (action.key === 'track') return hit.track(screens[action.slot].session?.taskId);
       if (action.key === 'step') return list().length > 1 ? { type: 'step', direction: action.direction } : null;
       if (action.key === 'focus') return targetId ? { type: 'focus', taskId: targetId } : null;
+      if (action.key === 'board') return { type: 'board' };
       const session = screens[action.slot]?.session;
+      if (action.key === 'pin') return session ? { type: 'pin', slot: action.slot } : null;
       if (action.key === 'log') return session ? { type: 'log', slot: action.slot } : null;
       if (action.key === 'ack') return session && session.state !== 'working' ? { type: 'ack', id: session.id } : null;
       if (action.key === 'assign') return session && targetId ? { type: 'assign', id: session.id, taskId: session.taskId === targetId ? null : targetId } : null;
@@ -1483,12 +1641,26 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       return null;
     }
     if (action.type === 'session') {
+      if (picked) return { type: 'put', slot: action.slot };
+      const { session, group, full } = screens[action.slot];
+      // On a shared screen, the first click chooses a tile.
+      if (group.length > 1 && !full) {
+        const tile = group[Math.floor((v * STATUS.tex[1] - 10) / tileHeight(group.length))];
+        if (tile && tile.id !== session.id) return { type: 'choose', slot: action.slot, id: tile.id };
+      }
       // A background session Orbit started opens in a terminal; other screens track their planet.
-      const session = screens[action.slot].session;
       if (session?.shortId) return { type: 'attach', id: session.id };
       return hit.track(session?.taskId);
     }
     if (action.type === 'planet') {
+      const now = mode();
+      if (now === 'board' || (now === 'both' && u > SPLIT)) {
+        const box = boardBox(now), x = u * PLANET.tex[0], y = v * PLANET.tex[1];
+        const session = sessions[box.find(x, y)];
+        if (session) return { type: 'pick', id: session.id };
+        return box.pages > 1 && x > PLANET.tex[0] - 130 && y > PLANET.tex[1] - BOARD.footer ? { type: 'page', page: (box.page + 1) % box.pages } : null;
+      }
+      if (now === 'both') return targetId ? { type: 'focus', taskId: targetId } : null;
       if (list().length > 1 && u < 0.14) return { type: 'step', direction: -1 };
       if (list().length > 1 && u > 0.86) return { type: 'step', direction: 1 };
       return targetId ? { type: 'focus', taskId: targetId } : null;
@@ -1524,14 +1696,15 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
 
   const savedFov = camera.fov;
   return {
-    place, update, render, drag, setSessions, setLights,
+    place, update, render, drag, setSessions, setLights, setScreens,
     get visible() { return room.visible; },
     powerOn() { power = -POWER.wait; update(0, clock); },
     show(value) {
       if (value) {
         place();
         look.yaw = look.yawTo = 0; look.pitch = look.pitchTo = REST_PITCH;
-        chooseDefault(); snap = true; track(0, 0);
+        override = picked = null; page = 0;
+        chooseDefault(); fitCentre(); snap = true; track(0, 0);
         for (const display of displays) refresh(display, clock);
         pose(0); aimFrustum();
       }
@@ -1574,6 +1747,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       if (action.type === 'track') targetId = action.taskId;
       if (action.type === 'focus') return action.taskId;
       if (action.type === 'log') pageLog(screens[action.slot]);
+      if (action.type === 'board') { override = mode() === 'planet' ? listMode(centreChoice, sessions.length) : 'planet'; picked = null; }
+      if (action.type === 'page') page = action.page;
+      if (action.type === 'pick') picked = picked === action.id ? null : action.id;
+      if (action.type === 'put') { putOn(action.slot, picked); picked = null; }
+      if (action.type === 'choose') { screens[action.slot].chosen = action.id; fillScreens(); }
+      if (action.type === 'pin') { pins[action.slot] = pins[action.slot] ? null : screens[action.slot].session.id; fillScreens(); }
       if (action.type === 'ack') onAck?.(action.id);
       if (action.type === 'assign') onAssign?.(action.id, action.taskId);
       if (action.type === 'step') step(action.direction);

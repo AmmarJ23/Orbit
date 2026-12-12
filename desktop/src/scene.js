@@ -1328,6 +1328,7 @@ function applySnapshot(snapshot, { settle, animate }) {
   agents.setCap(preferences.agentCap ?? 3);
   agentRoom = preferences.agentRoom === 'panel' ? 'panel' : 'room';
   controlRoom.setLights(preferences.agentRoomLights ?? 'amber');
+  controlRoom.setScreens({ centre: preferences.agentCentre, finished: preferences.agentFinished });
   roomOpening = roomOpenings.some(([id]) => id === preferences.agentRoomOpening) ? preferences.agentRoomOpening : 'push';
   $('agent-room-opening').value = roomOpening;
   $('agent-room-opening-note').textContent = roomOpenings.find(([id]) => id === roomOpening)[2];

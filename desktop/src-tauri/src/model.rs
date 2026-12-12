@@ -259,6 +259,24 @@ pub enum AgentRoomLights {
     Blue,
     Off,
 }
+// What the control room's centre screen shows (desktop/src/session-board.js).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentCentre {
+    #[default]
+    Auto,
+    Planet,
+    Both,
+    Board,
+}
+// Past six sessions, finished ones share a status screen or each wait for their own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentFinished {
+    #[default]
+    Shared,
+    Single,
+}
 // How much of a real session's transcript Orbit keeps (desktop/src-tauri/src/agents.rs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -391,6 +409,8 @@ pub struct Preferences {
     pub agent_room: AgentRoom,
     pub agent_room_opening: AgentRoomOpening,
     pub agent_room_lights: AgentRoomLights,
+    pub agent_centre: AgentCentre,
+    pub agent_finished: AgentFinished,
     // Real sessions: transcript detail, lifetimes in minutes, and folders Orbit leaves out.
     pub agent_detail: AgentDetail,
     pub agent_done_minutes: u32,
@@ -472,6 +492,10 @@ struct StoredPreferences {
     #[serde(default)]
     agent_room_lights: AgentRoomLights,
     #[serde(default)]
+    agent_centre: AgentCentre,
+    #[serde(default)]
+    agent_finished: AgentFinished,
+    #[serde(default)]
     agent_detail: AgentDetail,
     #[serde(default = "thirty")]
     agent_done_minutes: u32,
@@ -539,6 +563,8 @@ impl From<StoredPreferences> for Preferences {
             agent_room: stored.agent_room,
             agent_room_opening: stored.agent_room_opening,
             agent_room_lights: stored.agent_room_lights,
+            agent_centre: stored.agent_centre,
+            agent_finished: stored.agent_finished,
             agent_detail: stored.agent_detail,
             agent_done_minutes: stored.agent_done_minutes,
             agent_gone_minutes: stored.agent_gone_minutes,
@@ -595,6 +621,8 @@ impl Default for Preferences {
             agent_room: AgentRoom::Room,
             agent_room_opening: AgentRoomOpening::Push,
             agent_room_lights: AgentRoomLights::Amber,
+            agent_centre: AgentCentre::Auto,
+            agent_finished: AgentFinished::Shared,
             agent_detail: AgentDetail::Full,
             agent_done_minutes: 30,
             agent_gone_minutes: 120,
