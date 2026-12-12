@@ -259,8 +259,8 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
   function showStatus(status) {
     connected = status.connected;
     $('claude-code-status').textContent = status.connected
-      ? `Connected. Orbit's hooks are in ${status.settingsPath}.`
-      : `Not connected. Connect adds Orbit's hooks to ${status.settingsPath}.`;
+      ? `Connected. The Orbit hooks are in ${status.settingsPath}.`
+      : `Not connected. If you connect, Orbit adds its hooks to ${status.settingsPath}.`;
     $('claude-code-error').hidden = !status.settingsError;
     $('claude-code-error').textContent = status.settingsError ?? '';
     $('claude-code-connect').textContent = status.connected ? 'Disconnect Claude Code' : 'Connect Claude Code';

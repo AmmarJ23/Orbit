@@ -590,10 +590,10 @@ function select(planet) {
 // status and drops the orbit hint; Hinted is Compact with the hint on each button's tooltip.
 let planetCard = 'compact';
 const planetCardNotes = {
-  compact: 'A three-line title, the task link beside its status and the next step as the main button. No orbit hints.',
-  hinted: 'Compact, with each button explaining itself on hover.',
-  tidy: 'The full title, details on two lines, the next step as the main button and the orbit hint below.',
-  classic: 'Every detail on its own line, with the orbit hint below.',
+  compact: 'The card shows a short title, the status, the task link, and the next step. It has no orbit hint.',
+  hinted: 'This is Compact, with a hint when you point to a button.',
+  tidy: 'The card shows the full title, two lines of details, the next step, and the orbit hint.',
+  classic: 'The card shows each detail on its own line, then the orbit hint.',
 };
 function setPlanetCard(layout) {
   planetCard = planetCardNotes[layout] ? layout : 'compact';
@@ -1004,28 +1004,28 @@ $('frame-limit').onchange = e => controller.savePreferences({ frameLimit: Number
 $('resolution').onchange = e => controller.savePreferences({ resolution: Number(e.target.value) });
 $('stars').onchange = e => controller.savePreferences({ stars: e.target.checked });
 const probeReturnNotes = {
-  flight: 'A probe unlinked from a done task flies back across the gap to the station. Reduced motion uses Jump.',
-  jump: 'A probe unlinked from a done task blinks out and blinks back in at the station.',
-  core: 'A probe unlinked from a done task dives into the completed core and emerges from the active one. Reduced motion uses Jump.',
+  flight: 'When you unlink a probe from a done task, it flies back to the station. Reduced motion uses Jump.',
+  jump: 'When you unlink a probe from a done task, it disappears and appears again at the station.',
+  core: 'When you unlink a probe from a done task, it returns through the two cores. Reduced motion uses Jump.',
 };
 $('probe-style').onchange = e => controller.savePreferences({ probeStyle: e.target.value });
 const dockStyleNotes = {
-  ring: 'Unlinked probes rest on berths around the turning habitat ring.',
-  rack: 'Unlinked probes rest staggered up and down the station mast.',
-  tug: 'A small tug on a line below the station holds the probes on its turning collar.',
-  pier: 'A long barge on a line below the station holds the probes down both sides, like boats at a jetty.',
-  urchin: 'A faceted hub on a line below the station holds a probe at the tip of each arm. It tumbles slowly.',
-  carrier: 'A flat carrier on a line below the station holds the probes upright on its deck. It never turns.',
+  ring: 'Unlinked probes stay around the turning ring of the station.',
+  rack: 'Unlinked probes stay along the station mast.',
+  tug: 'A small tug below the station holds the probes on a turning collar.',
+  pier: 'A long barge below the station holds the probes along both sides.',
+  urchin: 'A hub below the station holds one probe on each arm. It turns slowly.',
+  carrier: 'A flat carrier below the station holds the probes on its deck. It does not turn.',
 };
 $('dock-style').onchange = e => controller.savePreferences({ dockStyle: e.target.value });
 $('tender-tether').onchange = e => controller.savePreferences({ tenderTether: e.target.value });
 $('probe-return').onchange = e => controller.savePreferences({ probeReturn: e.target.value });
 $('probe-blink').onchange = e => controller.savePreferences({ probeBlink: e.target.checked });
 const planetNotesNotes = {
-  chips: 'A planet’s notes show as coloured chips above its actions. Click one to select its probe.',
-  dots: 'A planet’s notes show as coloured dots beside its name. Hover for the title, click to select the probe.',
-  list: 'A planet’s notes show as rows with the first line of each note. Click one to select its probe.',
-  tabs: 'A planet’s callout gets a Notes tab beside its task details, listing the notes as chips.',
+  chips: 'Notes show as coloured chips above the actions. Click a chip to select its probe.',
+  dots: 'Notes show as coloured dots beside the planet name. Point to a dot for its title. Click it to select its probe.',
+  list: 'Notes show as rows with their first line. Click a row to select its probe.',
+  tabs: 'The planet card gets a Notes tab that shows the notes as chips.',
 };
 $('planet-notes-style').onchange = e => controller.savePreferences({ planetNotes: e.target.value });
 $('fullscreen').onclick = async () => {

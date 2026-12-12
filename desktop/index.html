@@ -141,7 +141,7 @@
   <button id="agents-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="agents-settings-panel" tabindex="-1">Agents</button></div>
   <!-- demo:start -->
   <section id="planets-panel" role="tabpanel" aria-labelledby="planets-tab">
-    <p class="note">Demo data resets when Orbit restarts. Use New task to add planets.</p>
+    <p class="note">Orbit resets demo data when it restarts. To add a planet, select New task.</p>
     <button id="complete-active" type="button" class="wide">Complete active planets</button>
   </section>
   <!-- demo:end -->
@@ -151,7 +151,7 @@
     <div class="form-actions"><button type="button" id="edit-connection" class="primary">Connect Redmine</button><button type="button" id="disconnect-redmine" hidden>Disconnect</button></div>
     <p id="connection-feedback" role="status"></p>
     <label for="redmine-vpn">VPN<select id="redmine-vpn" aria-describedby="redmine-vpn-note"><option value="">None</option></select></label>
-    <p class="note" id="redmine-vpn-note">Orbit connects this VPN before connecting or refreshing Redmine, and disconnects it on quit if Orbit turned it on.</p>
+    <p class="note" id="redmine-vpn-note">Orbit connects this VPN before it uses Redmine. If Orbit connected the VPN, Orbit disconnects it when you quit.</p>
   </section>
   <section id="clickup-panel" role="tabpanel" aria-labelledby="clickup-tab" hidden>
     <p id="clickup-summary" class="note"></p>
@@ -180,7 +180,7 @@
   </section>
   <section id="notes-settings-panel" class="prefs-panel" role="tabpanel" aria-labelledby="notes-settings-tab" hidden>
     <label for="note-colors">Note colours<select id="note-colors"><option value="palette">Palette</option><option value="hashed">Hashed</option></select></label>
-    <p class="note" id="note-colors-note">Palette uses eight hand-tuned colours, so the first notes never share one. Hashed gives every note its own hue.</p>
+    <p class="note" id="note-colors-note">Palette uses eight colours, and the first notes never share one. Hashed gives each note its own colour.</p>
     <div class="pair"><label>Probe style<select id="probe-style"><option value="dish">Dish probe</option><option value="satellite">Satellite</option></select></label><label>Station docks<select id="dock-style" aria-describedby="dock-style-note"><optgroup label="On the station"><option value="ring">Ring berths</option><option value="rack">Mast rack</option></optgroup><optgroup label="On a tender"><option value="tug">Tug collar</option><option value="pier">Pier barge</option><option value="urchin">Hub urchin</option><option value="carrier">Deck carrier</option></optgroup></select></label></div>
     <p class="note" id="dock-style-note"></p>
     <label for="tender-tether" id="tender-tether-field" hidden>Tender line<select id="tender-tether"><option value="slack">Slack</option><option value="taut">Taut</option><option value="beads">Beaded</option></select></label>
@@ -192,11 +192,11 @@
   </section>
   <section id="agents-settings-panel" class="prefs-panel" role="tabpanel" aria-labelledby="agents-settings-tab" hidden>
     <div class="pair"><label for="agent-cap">Craft per planet<input id="agent-cap" type="number" min="1" max="8" step="1" value="3"></label><label for="agent-room">Agents tab<select id="agent-room" aria-describedby="agent-room-note"><option value="room">Control room</option><option value="panel">Glass panel</option></select></label></div>
-    <p class="note" id="agent-room-note">Past the limit, a planet shows a count. Control room puts each session on a terminal in a cockpit you sit in; Glass panel lists them at the station.</p>
+    <p class="note" id="agent-room-note">Above the craft limit, a planet shows a count. Control room shows each session on a screen. Glass panel shows a list.</p>
     <div class="pair"><label for="agent-room-opening">Control room opening<select id="agent-room-opening" aria-describedby="agent-room-opening-note"></select></label><label for="agent-room-lights">Control room lights<select id="agent-room-lights"><option value="amber">Amber</option><option value="blue">Blue</option><option value="off">Off</option></select></label></div>
     <p class="note" id="agent-room-opening-note"></p>
     <div class="pair"><label for="agent-centre">Centre screen<select id="agent-centre" aria-describedby="agent-centre-note"><option value="auto">Automatic</option><option value="planet">Planet</option><option value="both">Planet and sessions</option><option value="board">Sessions</option></select></label><label for="agent-finished">Finished sessions<select id="agent-finished" aria-describedby="agent-centre-note"><option value="shared">Share a screen</option><option value="single">One screen each</option></select></label></div>
-    <p class="note" id="agent-centre-note">Automatic shows the planet up to 6 sessions, adds the session list past 6, and gives the list the full screen past 14. Finished sessions share a screen only past 6 sessions.</p>
+    <p class="note" id="agent-centre-note">Automatic shows the planet for up to 6 sessions. It adds the session list above 6, and shows only the list above 14. Finished sessions share a screen only above 6 sessions.</p>
     <div class="pair"><label for="agent-style-working">Working<select id="agent-style-working"></select></label><label for="agent-style-waiting">Waiting on you<select id="agent-style-waiting"></select></label></div>
     <div class="pair"><label for="agent-style-done">Done<select id="agent-style-done"></select></label><label for="agent-style-failed">Failed<select id="agent-style-failed"></select></label></div>
     <div id="claude-code-settings" hidden>
@@ -205,32 +205,32 @@
       <p class="note agent-error" id="claude-code-error" role="alert" hidden></p>
       <button type="button" id="claude-code-connect" class="primary">Connect Claude Code</button>
       <label for="agent-detail">Transcript detail<select id="agent-detail" aria-describedby="agent-detail-note"><option value="full">Full</option><option value="tools">Tools only</option><option value="off">Off</option></select></label>
-      <p class="note" id="agent-detail-note">Full keeps prompts, tool calls and the final reply. Tools only drops your prompts and Claude's replies. Off keeps no transcript.</p>
+      <p class="note" id="agent-detail-note">Full keeps prompts, tool calls, and the final reply. Tools only leaves out prompts and replies. Off keeps no transcript.</p>
       <div class="pair"><label for="agent-done-minutes">Done stays (min)<input id="agent-done-minutes" type="number" min="1" max="1440" step="1" value="30"></label><label for="agent-gone-minutes">Remove quiet after (min)<input id="agent-gone-minutes" type="number" min="10" max="10080" step="10" value="120"></label></div>
       <label for="agent-silence-minutes">Quiet working session is done after (min)<input id="agent-silence-minutes" type="number" min="1" max="240" step="1" value="10"></label>
       <label for="agent-ignored">Ignored folders<textarea id="agent-ignored" rows="3" spellcheck="false" placeholder="~/Documents/scratch" aria-describedby="agent-ignored-note"></textarea></label>
-      <p class="note" id="agent-ignored-note">One folder per line. Orbit leaves out sessions that run inside these folders.</p>
+      <p class="note" id="agent-ignored-note">Enter one folder per line. Orbit ignores sessions in these folders.</p>
     </div>
     <h3 class="settings-sub">Launch</h3>
     <div class="pair"><label for="agent-launch-method">Launch method<select id="agent-launch-method"><option value="background">Background</option><option value="terminal">Terminal</option></select></label><label for="agent-launch-mode">Permission mode<select id="agent-launch-mode"><option value="default">Your Claude Code default</option><option value="manual">Ask every time</option><option value="plan">Plan</option><option value="accept-edits">Accept edits</option><option value="auto">Auto</option></select></label></div>
-    <p class="note" id="agent-launch-method-note">Background starts the session with no window. Terminal opens interactive Claude with the prompt filled in, and you press Enter.</p>
+    <p class="note" id="agent-launch-method-note">Background starts the session with no window. Terminal opens Claude with the prompt ready, and you press Enter.</p>
     <label class="check"><input id="agent-desktop-remote" type="checkbox" aria-describedby="agent-desktop-remote-note"> Show background launches in the Claude desktop app</label>
-    <p class="note" id="agent-desktop-remote-note">Starts the session with Remote Control. The desktop app lists it without coming to the front, and claude.ai on the web and your phone can open it too. Open attaches a terminal.</p>
+    <p class="note" id="agent-desktop-remote-note">Orbit starts the session with Remote Control. You can also open it on claude.ai and on your phone. The Open button attaches a terminal.</p>
     <div class="pair"><label for="agent-launch-model">Model<select id="agent-launch-model"><option value="default">Your default</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select></label><label for="agent-console-animation">Console opening<select id="agent-console-animation"><option value="grow">Grow from the screen</option><option value="none">None</option></select></label></div>
     <label class="check"><input id="agent-launch-worktree" type="checkbox"> New worktree per launch</label>
     <div id="agent-launch-live" hidden>
       <div class="pair"><label for="agent-open-in">Open sessions in<select id="agent-open-in" aria-describedby="agent-terminal-app-note"><option value="terminal">A terminal</option><option value="desktop">Claude desktop app</option></select></label><label for="agent-terminal-app">Terminal app<select id="agent-terminal-app"><option value="terminal">Terminal</option><option value="iterm">iTerm</option></select></label></div>
-      <p class="note" id="agent-terminal-app-note">Open on a session Orbit started in the background runs <code>claude attach</code> in the terminal app. With Claude desktop app, a finished session moves there: Orbit stops its background process, and the desktop app continues it. A session that is still working opens in the terminal.</p>
+      <p class="note" id="agent-terminal-app-note">This applies to background sessions. The terminal runs <code>claude attach</code>. With the desktop app, Orbit stops the background process of a finished session and moves the session there. A working session still opens in the terminal.</p>
       <label for="agent-claude-path">Claude Code path<input id="agent-claude-path" type="text" spellcheck="false" placeholder="Found through your login shell" aria-describedby="agent-claude-path-note"></label>
-      <p class="note" id="agent-claude-path-note">Leave empty to find <code>claude</code> through your login shell.</p>
+      <p class="note" id="agent-claude-path-note">If this is empty, Orbit finds <code>claude</code> through your login shell.</p>
       <label for="agent-repositories">Repositories<textarea id="agent-repositories" rows="3" spellcheck="false" placeholder="~/Documents/my-repo" aria-describedby="agent-repositories-note"></textarea></label>
-      <p class="note" id="agent-repositories-note">One folder per line. The launch console also lists every repository where Orbit saw a session.</p>
+      <p class="note" id="agent-repositories-note">Enter one folder per line. The launch console also lists repositories where Orbit saw a session.</p>
     </div>
     <label for="agent-templates">Prompt templates<textarea id="agent-templates" rows="5" spellcheck="false" aria-describedby="agent-templates-note"></textarea></label>
-    <p class="note" id="agent-templates-note">Put a line with only <code>---</code> between templates. Orbit fills in {ref} (#26430 or CU-abc123), {id}, {title}, {url} and {project} from the task.</p>
+    <p class="note" id="agent-templates-note">Put a line with only <code>---</code> between templates. Orbit fills in {ref}, {id}, {title}, {url}, and {project} from the task. Example of {ref}: #26430 or CU-abc123.</p>
     <h3 class="settings-sub">Demo agents</h3>
     <label class="check"><input id="show-demo-agents" type="checkbox"> Show demo agents</label>
-    <p class="note">Fake sessions for checking the visuals, marked "demo". They stay on this computer until you remove them.</p>
+    <p class="note">These are fake sessions to test the visuals. They have a "demo" mark and stay on this computer until you remove them.</p>
     <div class="demo-agent-add"><select id="demo-agent-task" aria-label="Task"></select><select id="demo-agent-state" aria-label="State"></select><button type="button" id="demo-agent-add" class="primary">Add</button></div>
     <ul id="demo-agents" class="demo-agents" aria-label="Demo sessions"></ul>
     <button type="button" id="demo-agents-clear" class="quiet" hidden>Remove all</button>

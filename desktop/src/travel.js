@@ -4,11 +4,11 @@ import * as THREE from 'three';
 // Each style is a pure function of progress u in [0, 1]: it poses the camera and sets the veil,
 // star streaks and core glow.
 export const travelStyles = [
-  ['glide', 'Glide', 'Turns toward the other system and drifts across to it.'],
-  ['warp', 'Warp', 'Aims at the other system and jumps there with streaking stars.'],
-  ['core', 'Through the core', 'Dives into this system’s core and comes out of the other’s.'],
-  ['map', 'Star map', 'Pulls out to show both systems side by side, then dives into the other.'],
-  ['dip', 'Dip', 'A quick fade. Always used when reduced motion is on.'],
+  ['glide', 'Glide', 'The camera turns and moves slowly to the other system.'],
+  ['warp', 'Warp', 'The camera jumps to the other system through star streaks.'],
+  ['core', 'Through the core', 'The camera enters this core and exits from the other core.'],
+  ['map', 'Star map', 'The camera shows both systems, then enters the other one.'],
+  ['dip', 'Dip', 'The view fades quickly. Orbit always uses this when reduced motion is on.'],
 ];
 const durations = { glide: 2.8, warp: 2.3, core: 3.4, map: 3.8, dip: 1.3 };
 // The moment the destination takes over (heading, picking); hidden by the veil where there is a cut.

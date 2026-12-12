@@ -451,7 +451,7 @@ body.in-room :is(.planet-labels,.ring-labels,.arrival-tags,.agent-counts,#agent-
 /* Agents settings: Claude Code connection, ignored folders and the settings.json change. */
 #agent-ignored,#agent-repositories,#agent-templates{display:block;width:100%;box-sizing:border-box;resize:vertical;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0b1220;color:var(--text);border:1px solid var(--border);border-radius:7px;padding:6px 8px;margin-top:4px}
 .agent-error{color:var(--danger)}
-#agent-launch-live label,label[for=agent-templates]{display:block;margin-top:14px}
+#claude-code-settings label,#agent-launch-live label,label[for=agent-templates]{display:block;margin-top:14px}
 #claude-code-connect{margin:4px 0 8px}
 .settings-change{max-height:46vh;overflow:auto;margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:8px;background:#0b1220;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;color:var(--muted)}
 .agent-row .agent-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;align-items:center}

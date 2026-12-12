@@ -3,10 +3,10 @@ import * as THREE from 'three';
 // The way in and out of the control room, chosen in the Agents settings tab. A still of the last
 // frame dissolves over the new place, so the room takes clicks while the picture still fades.
 export const roomOpenings = [
-  ['push', 'Push-in', 'Leans towards the station and dissolves into the room.'],
-  ['power', 'Power-on', 'Straight into the dark seat as the lights and screens come on.'],
-  ['cut', 'Cut', 'A quick dip to dark. Always used when reduced motion is on.'],
-  ['flight', 'Full flight', 'Flies the camera to the station. Click or press a key to skip it.'],
+  ['push', 'Push-in', 'The view moves towards the station and fades into the room.'],
+  ['power', 'Power-on', 'The room starts dark, then the lights and screens turn on.'],
+  ['cut', 'Cut', 'The view fades to dark for a moment. Orbit always uses this when reduced motion is on.'],
+  ['flight', 'Full flight', 'The camera flies to the station. To skip, click or press a key.'],
 ];
 const DIP = 130; // Matches the .room-veil transition.
 const easeIn = t => t * t;
