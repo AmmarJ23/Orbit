@@ -197,6 +197,8 @@ flowchart LR
 - **Secrets stay in the keychain.** The database stores a reference to each credential, never the key itself.
 - **The demo is sealed off.** `Orbit Demo.app` has its own bundle identifier and cannot reach live storage, credentials or sync.
 
+Orbit is an independent project, not affiliated with Anthropic, Redmine or ClickUp.
+
 ## Project layout
 
 | Path | Contents |
@@ -234,5 +236,5 @@ flowchart LR
     <img src="design/logo/masters/orbit-symbol-light.svg" alt="" width="40">
   </picture>
   <br>
-  <sub>Everything in Orbit. Not affiliated with Anthropic, Redmine or ClickUp.</sub>
+  <sub>Everything in Orbit.</sub>
 </div>
