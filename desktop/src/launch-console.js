@@ -19,10 +19,6 @@ export const fillTemplate = (template, task) => template
   .replaceAll('{url}', task?.url ?? '')
   .replaceAll('{project}', task?.project ?? '')
   .trimEnd();
-const sessionName = task => {
-  const full = `${taskRef(task)} ${task.title.split(/\s+/).filter(Boolean).join(' ')}`;
-  return [...full].length > 60 ? `${[...full].slice(0, 59).join('')}…` : full;
-};
 const quote = arg => arg && /^[\w\-./:=@]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`;
 const fullPrompt = (prompt, files) => {
   let text = prompt.trimEnd();
@@ -74,12 +70,11 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
       const q = encodeURIComponent(text), cwd = encodeURIComponent(repo.path);
       return { text, command: `open 'claude-cli://open?cwd=${cwd}&q=${q}'` };
     }
-    // Same order as launch.rs: `--worktree [name]` must not sit before the prompt.
-    const remote = preferences.agentDesktopRemote ? ['--remote-control', sessionName(task)] : [];
-    const args = ['--bg', ...(worktree ? ['--worktree'] : []), ...remote, '-n', sessionName(task)];
+    // Same as launch.rs: `--` keeps the prompt from being read as the value of an optional-value flag.
+    const args = ['--bg', ...(worktree ? ['--worktree'] : []), ...(preferences.agentDesktopRemote ? ['--remote-control'] : [])];
     if (MODE_FLAGS[mode]) args.push('--permission-mode', MODE_FLAGS[mode]);
     if (model && model !== 'default') args.push('--model', model);
-    args.push(text);
+    args.push('--', text);
     return { text, command: `cd ${quote(repo.path)} && claude ${args.map(quote).join(' ')}` };
   }
 

@@ -936,7 +936,6 @@ impl Agents {
         let claude = launch::find_claude(&snapshot.preferences.agent_claude_path)?;
         let remote = snapshot.preferences.agent_desktop_remote;
         let args = launch::background_args(
-            &launch::session_name(&task),
             request.mode,
             request.model,
             request.worktree,

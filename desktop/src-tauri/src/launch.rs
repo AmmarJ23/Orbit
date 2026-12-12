@@ -3,7 +3,7 @@
 // These are the parts that talk to the system: finding `claude`, checking folder trust and
 // repositories, running `claude --bg`, opening the deep link, and opening a terminal that attaches
 // to a background session. agents.rs owns the sessions and the database.
-use crate::model::{LaunchMode, LaunchModel, Source, TerminalApp, Task};
+use crate::model::{LaunchMode, LaunchModel, TerminalApp};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -219,21 +219,6 @@ pub fn trusted(path: &str) -> bool {
     false
 }
 
-// "#26430 Fix the timeout", cut to 60 characters.
-pub fn session_name(task: &Task) -> String {
-    let reference = match task.source {
-        Source::ClickUp => format!("CU-{}", task.external_id),
-        Source::Redmine => format!("#{}", task.external_id),
-    };
-    let full = format!("{reference} {}", task.title.split_whitespace().collect::<Vec<_>>().join(" "));
-    let mut name: String = full.chars().take(60).collect();
-    if full.chars().count() > 60 {
-        name.pop();
-        name.push('…');
-    }
-    name
-}
-
 // The prompt with one `@path` line per attachment. A path with a space is quoted.
 pub fn full_prompt(prompt: &str, attachments: &[String]) -> String {
     let mut text = prompt.trim_end().to_string();
@@ -252,18 +237,17 @@ pub fn full_prompt(prompt: &str, attachments: &[String]) -> String {
     text
 }
 
-pub fn background_args(name: &str, mode: LaunchMode, model: LaunchModel, worktree: bool, remote: bool, prompt: &str) -> Vec<String> {
-    // `--worktree [name]` takes an optional value, so it comes before the other options: last,
-    // it would take the prompt as the worktree name.
+pub fn background_args(mode: LaunchMode, model: LaunchModel, worktree: bool, remote: bool, prompt: &str) -> Vec<String> {
+    // No session name: Claude Code then writes a title from the prompt.
+    // `--worktree [name]` and `--remote-control [name]` take an optional value. Without the `--`
+    // below they would take the prompt as the name, and the session would start with no prompt.
     let mut args = vec!["--bg".to_string()];
     if worktree {
         args.push("--worktree".into());
     }
-    // `--remote-control [name]` also takes an optional value: always give it one.
     if remote {
-        args.extend(["--remote-control".into(), name.into()]);
+        args.push("--remote-control".into());
     }
-    args.extend(["-n".into(), name.into()]);
     let mode = match mode {
         LaunchMode::Default => None,
         LaunchMode::Manual => Some("manual"),
@@ -283,7 +267,7 @@ pub fn background_args(name: &str, mode: LaunchMode, model: LaunchModel, worktre
     if let Some(model) = model {
         args.extend(["--model".into(), model.into()]);
     }
-    args.push(prompt.into());
+    args.extend(["--".into(), prompt.into()]);
     args
 }
 
