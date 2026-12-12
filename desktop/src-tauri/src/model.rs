@@ -259,6 +259,15 @@ pub enum AgentRoomLights {
     Blue,
     Off,
 }
+// How sharp the control room's screens are drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentRoomDetail {
+    #[default]
+    Zoom,
+    Always,
+    Standard,
+}
 // What the control room's centre screen shows (desktop/src/session-board.js).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -409,6 +418,7 @@ pub struct Preferences {
     pub agent_room: AgentRoom,
     pub agent_room_opening: AgentRoomOpening,
     pub agent_room_lights: AgentRoomLights,
+    pub agent_room_detail: AgentRoomDetail,
     pub agent_centre: AgentCentre,
     pub agent_finished: AgentFinished,
     // Real sessions: transcript detail, lifetimes in minutes, and folders Orbit leaves out.
@@ -492,6 +502,8 @@ struct StoredPreferences {
     #[serde(default)]
     agent_room_lights: AgentRoomLights,
     #[serde(default)]
+    agent_room_detail: AgentRoomDetail,
+    #[serde(default)]
     agent_centre: AgentCentre,
     #[serde(default)]
     agent_finished: AgentFinished,
@@ -563,6 +575,7 @@ impl From<StoredPreferences> for Preferences {
             agent_room: stored.agent_room,
             agent_room_opening: stored.agent_room_opening,
             agent_room_lights: stored.agent_room_lights,
+            agent_room_detail: stored.agent_room_detail,
             agent_centre: stored.agent_centre,
             agent_finished: stored.agent_finished,
             agent_detail: stored.agent_detail,
@@ -621,6 +634,7 @@ impl Default for Preferences {
             agent_room: AgentRoom::Room,
             agent_room_opening: AgentRoomOpening::Push,
             agent_room_lights: AgentRoomLights::Amber,
+            agent_room_detail: AgentRoomDetail::Zoom,
             agent_centre: AgentCentre::Auto,
             agent_finished: AgentFinished::Shared,
             agent_detail: AgentDetail::Full,

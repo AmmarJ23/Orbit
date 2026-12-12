@@ -228,6 +228,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
   $('agent-centre').onchange = event => onPreferences({ agentCentre: event.target.value });
   $('agent-finished').onchange = event => onPreferences({ agentFinished: event.target.value });
   $('agent-room-lights').onchange = event => onPreferences({ agentRoomLights: event.target.value });
+  $('agent-room-detail').onchange = event => onPreferences({ agentRoomDetail: event.target.value });
   const minutes = (id, key, low, high, fallback) => {
     $(id).onchange = event => onPreferences({ [key]: Math.min(high, Math.max(low, Math.round(Number(event.target.value)) || fallback)) });
   };
@@ -311,6 +312,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       $('agent-cap').value = preferences.agentCap;
       $('agent-room').value = preferences.agentRoom;
       $('agent-room-lights').value = preferences.agentRoomLights ?? 'amber';
+      $('agent-room-detail').value = preferences.agentRoomDetail ?? 'zoom';
       $('agent-centre').value = preferences.agentCentre ?? 'auto';
       $('agent-finished').value = preferences.agentFinished ?? 'shared';
       $('agent-detail').value = preferences.agentDetail ?? 'full';

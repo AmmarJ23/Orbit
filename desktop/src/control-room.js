@@ -2,7 +2,7 @@
 // canopy wraps the front and climbs to the ceiling, so the system fills the view. Below it, a
 // curved dash holds the terminals: status screens for the sessions, a planet screen fed by a
 // camera that tracks one planet, and a launch terminal for that planet. The type and colours
-// follow the Claude Code CLI. Drag to look around. See DISCUSSION.md, "Agents".
+// follow the Claude Code CLI. Drag to look around, scroll or pinch to zoom. See DISCUSSION.md, "Agents".
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { arrange, boardLayout, byUrgency, centreMode, listMode } from './session-board.js';
@@ -11,6 +11,7 @@ const deg = THREE.MathUtils.degToRad;
 const S = 0.1; // Room units are metres; one metre is a tenth of a scene unit.
 const EYE = new THREE.Vector3(0, 1.3, 0);
 const FOV = 66; // Wider than the overview, so the cockpit feels like a cockpit.
+const MAX_ZOOM = 4;
 const REST_PITCH = deg(-4); // Seated view: screens low, canopy above.
 const CORE_ELEVATION = deg(15); // The core sits this far above the horizon, in the canopy.
 const CEILING = 2.45;
@@ -82,10 +83,15 @@ const elapsedText = started => {
 };
 // A point on the dash or canopy, by angle round the seat (0 is straight ahead) and distance.
 const at = (az, r, y) => new THREE.Vector3(Math.sin(az) * r, y, -Math.cos(az) * r);
-function canvasTexture(width, height, draw, repeat) {
-  const canvas = Object.assign(document.createElement('canvas'), { width, height });
-  draw(canvas.getContext('2d'), width, height);
+// Drawn once, so `detail` can stay high for lettering that you zoom in on. `draw` works in width by
+// height units at any detail.
+function canvasTexture(width, height, draw, { repeat, detail = 1 } = {}) {
+  const canvas = Object.assign(document.createElement('canvas'), { width: width * detail, height: height * detail });
+  const g = canvas.getContext('2d');
+  g.scale(detail, detail);
+  draw(g, width, height);
   const texture = new THREE.CanvasTexture(canvas);
+  texture.anisotropy = 4;
   texture.colorSpace = THREE.SRGBColorSpace;
   if (repeat) { texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(...repeat); }
   return texture;
@@ -107,12 +113,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       gradient.addColorStop(0, '#161b23'); gradient.addColorStop(0.5, '#2a313d'); gradient.addColorStop(1, '#161b23');
       g.fillStyle = gradient; g.fillRect(x * 8, y * 8, 8, 8);
     }
-  }, [6, 2]);
+  }, { repeat: [6, 2] });
   const grating = canvasTexture(128, 128, (g, w) => {
     g.fillStyle = '#121822'; g.fillRect(0, 0, w, w);
     g.strokeStyle = '#2b3546'; g.lineWidth = 4;
     for (let i = 0; i <= w; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, w); g.moveTo(0, i); g.lineTo(w, i); g.stroke(); }
-  }, [10, 9]);
+  }, { repeat: [10, 9] });
   const shell = new THREE.MeshStandardMaterial({ color: 0x1c2433, roughness: 0.75, metalness: 0.55, flatShading: true });
   const panel = new THREE.MeshStandardMaterial({ color: 0x2a3344, roughness: 0.6, metalness: 0.5, flatShading: true });
   const frame = new THREE.MeshStandardMaterial({ color: 0x232b39, roughness: 0.5, metalness: 0.75, flatShading: true });
@@ -262,7 +268,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       }
       g.textAlign = 'left';
     });
-  });
+  }, { detail: 2 });
   const face = new THREE.Mesh(new THREE.PlaneGeometry(FACE.w, FACE.d), new THREE.MeshStandardMaterial({ map: faceTexture, roughness: 0.75, metalness: 0.25 }));
   face.rotation.x = Math.PI / 2;
   face.position.y = -0.031;
@@ -275,7 +281,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     g.strokeStyle = '#2a303a'; g.lineWidth = 6; g.strokeRect(3, 3, w - 6, w - 6);
     g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.font = `bold ${bottom ? 30 : 36}px ${FONT}`;
     if (bottom) { g.fillText(top, w / 2, 56); g.fillText(bottom, w / 2, 96); } else g.fillText(top, w / 2, 76);
-  });
+  }, { detail: 2 });
   const buttons = [];
   const collar = new THREE.CylinderGeometry(0.011, 0.013, 0.012, 12);
   const bat = new THREE.CylinderGeometry(0.0032, 0.0052, 0.03, 8).translate(0, -0.015, 0);
@@ -344,7 +350,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     g.fillStyle = '#2a303b'; g.fillRect(0, 0, w, w);
     g.fillStyle = '#e6eaf0'; g.textAlign = 'center'; g.font = `bold ${label.length > 1 ? 18 : 30}px ${FONT}`;
     g.fillText(label, w / 2, label.length > 1 ? 39 : 43);
-  });
+  }, { detail: 2 });
   function frameGroup(g, x, y, w, h, name) {
     g.strokeStyle = stencil; g.lineWidth = 3;
     g.strokeRect(x, y, w, h);
@@ -366,7 +372,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
         g.fillStyle = '#4a5363'; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
       }
       draw(g, W, H);
-    });
+    }, { detail: 2 });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: texture, roughness: 0.75, metalness: 0.25 }));
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.copy(centre);
@@ -567,6 +573,16 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     sprite.scale.set(1.2, 0.7, 1);
     return sprite;
   };
+  // Canvas pixels for each drawing unit of the screens. It goes up while you zoom in (see sharpen).
+  let detail = 1;
+  // Sizes a screen's canvas for the detail. The drawing code keeps its own units.
+  function sharpen({ canvas, ctx, texture }, W, H) {
+    if (canvas.width !== W * detail) {
+      canvas.width = W * detail; canvas.height = H * detail;
+      texture.dispose(); // The texture's storage on the GPU cannot change size.
+    }
+    ctx.setTransform(detail, 0, 0, detail, 0, 0);
+  }
   const screenCanvas = ([tw, th]) => {
     const canvas = Object.assign(document.createElement('canvas'), { width: tw, height: th });
     const texture = new THREE.CanvasTexture(canvas);
@@ -621,7 +637,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     g.strokeStyle = '#151a22'; g.lineWidth = 4; g.strokeRect(2, 2, w - 4, h - 4);
     g.fillStyle = colour; g.textAlign = 'center'; g.font = `bold ${text.length > 3 ? 26 : 32}px ${FONT}`;
     g.fillText(text, w / 2, h / 2 + 11);
-  });
+  }, { detail: 2 });
   // Soft keys: clickable, labelled caps on the bezel strip.
   const keys = [];
   function softKey(group, x, label, action) {
@@ -660,7 +676,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       g.strokeStyle = '#5b6576'; g.lineWidth = 2;
       const after = 32 + g.measureText(name).width + 12;
       g.beginPath(); g.moveTo(after, H / 2); g.lineTo(after + 24, H / 2); g.stroke();
-    });
+    }, { detail: 3 });
     body.add(new THREE.Mesh(span(a, b, 0, foot, low), new THREE.MeshStandardMaterial({ map: texture, roughness: 0.75, metalness: 0.25, side: THREE.DoubleSide })));
     return width;
   }
@@ -740,7 +756,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // Planet screen: a render target fed by a camera that tracks the chosen planet, with a HUD over
   // it. Its strip has the step and fly keys, BOARD (swap the planet and the session board) and a
   // camera lamp.
-  const feed = new THREE.WebGLRenderTarget(640, 358, { samples: 2 });
+  const FEED = [640, 358];
+  const feed = new THREE.WebGLRenderTarget(...FEED, { samples: 2 });
   const planetScreen = consoleScreen(-half, half, { map: feed.texture });
   planetScreen.glass.userData.action = { type: 'planet' };
   const hud = screenCanvas(PLANET.tex);
@@ -753,9 +770,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       const a = i / 24 * Math.PI * 2, inner = i % 6 === 0 ? 112 : 122;
       g.beginPath(); g.moveTo(w / 2 + Math.cos(a) * inner, w / 2 + Math.sin(a) * inner); g.lineTo(w / 2 + Math.cos(a) * 130, w / 2 + Math.sin(a) * 130); g.stroke();
     }
-  });
+  }, { detail: 2 });
   ringTexture.center.set(0.5, 0.5);
-  ringTexture.anisotropy = 4;
   const ringSpan = centre => [centre - RETICLE.ring / 2, centre + RETICLE.ring / 2].map(x => x / PLANET.tex[0]);
   const ringRise = [RETICLE.y + RETICLE.ring / 2, RETICLE.y - RETICLE.ring / 2].map(y => 1 - y / PLANET.tex[1]);
   const ringGeometry = Object.fromEntries([['planet', RETICLE.x], ['both', PLANET.tex[0] * SPLIT / 2]].map(([mode, x]) => [mode, span(-half, half, 0.0035, low, high, ringSpan(x), ringRise)]));
@@ -811,7 +827,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     g.restore();
     g.fillStyle = stencil; g.fillText('LAUNCH', bx, by + 112);
     g.textAlign = 'left';
-  }) }));
+  }, { detail: 2 }) }));
   launchUnit.add(panelBack, panelFace);
   const launchCanvas = screenCanvas(LAUNCH.tex);
   const launchGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.2), new THREE.MeshBasicMaterial({ map: launchCanvas.texture, toneMapped: false }));
@@ -865,7 +881,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   }
 
   // Free look from the seat: yaw and pitch in the room's own frame, eased.
-  const look = { yaw: 0, pitch: REST_PITCH, yawTo: 0, pitchTo: REST_PITCH };
+  const look = { yaw: 0, pitch: REST_PITCH, yawTo: 0, pitchTo: REST_PITCH, zoom: 1, zoomTo: 1 };
   const eyeWorld = new THREE.Vector3();
   const lookAt = new THREE.Vector3();
   const roomUp = new THREE.Vector3();
@@ -873,6 +889,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const k = 1 - Math.exp(-delta * 8);
     look.yaw += (look.yawTo - look.yaw) * k;
     look.pitch += (look.pitchTo - look.pitch) * k;
+    if (look.zoom !== look.zoomTo) {
+      look.zoom += (look.zoomTo - look.zoom) * k;
+      if (Math.abs(look.zoomTo - look.zoom) < 0.002) look.zoom = look.zoomTo;
+      camera.fov = fovAt(look.zoom);
+      camera.updateProjectionMatrix();
+    }
     eyeWorld.copy(EYE).multiplyScalar(S);
     room.localToWorld(eyeWorld);
     lookAt.set(Math.sin(look.yaw) * Math.cos(look.pitch), Math.sin(look.pitch), -Math.cos(look.yaw) * Math.cos(look.pitch)).add(EYE).multiplyScalar(S);
@@ -882,9 +904,37 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     camera.up.copy(roomUp);
     camera.lookAt(lookAt);
   }
-  function drag(dx, dy) {
-    look.yawTo = THREE.MathUtils.clamp(look.yawTo - dx * 0.004, -1.35, 1.35);
-    look.pitchTo = THREE.MathUtils.clamp(look.pitchTo + dy * 0.003, -0.85, 1.4);
+  function lookBy(yaw, pitch) {
+    look.yawTo = THREE.MathUtils.clamp(look.yawTo + yaw, -1.35, 1.35);
+    look.pitchTo = THREE.MathUtils.clamp(look.pitchTo + pitch, -0.85, 1.4);
+  }
+  const drag = (dx, dy) => lookBy(-dx * 0.004 / look.zoom, dy * 0.003 / look.zoom);
+  // Zoom narrows the view, so the room is drawn larger and not only enlarged. The view turns with it
+  // to keep the point under the pointer in place.
+  const slope = zoom => Math.tan(deg(FOV / 2)) / zoom;
+  const fovAt = zoom => THREE.MathUtils.radToDeg(2 * Math.atan(slope(zoom)));
+  function zoomBy(factor, pointer) {
+    const before = slope(look.zoomTo) / camera.zoom;
+    look.zoomTo = THREE.MathUtils.clamp(look.zoomTo * factor, 1, MAX_ZOOM);
+    const after = slope(look.zoomTo) / camera.zoom;
+    if (after === before) return;
+    settle = DETAIL_WAIT;
+    if (!pointer) return;
+    const shift = at => Math.atan(at * before) - Math.atan(at * after);
+    lookBy(shift(pointer.x * camera.aspect) / Math.max(0.3, Math.cos(look.pitchTo)), shift(pointer.y));
+  }
+  // Screen detail follows the zoom: as many canvas pixels as the window shows, up to three for each
+  // drawing unit. It changes once the zoom stops, because each larger upload stalls WebKit.
+  const DETAIL_WAIT = 0.15;
+  const DETAILS = { zoom: [1, 3], always: [2, 3], standard: [1, 1] };
+  let detailRange = DETAILS.zoom;
+  let settle = 0;
+  function fitDetail(delta, renderer) {
+    if (settle > 0 && (settle -= delta) > 0) return;
+    const [least, most] = detailRange;
+    const shown = renderer.domElement.height * camera.zoom / (2 * slope(look.zoomTo)) / CONSOLE.r; // Pixels a metre.
+    const needed = look.zoomTo > 1.1 ? Math.ceil(shown / (PLANET.tex[0] / PLANET.w) - 0.1) : 1;
+    detail = THREE.MathUtils.clamp(needed, least, most);
   }
 
   // Status screens: Claude Code CLI type on a lit dark-blue panel, with faint scanlines.
@@ -892,6 +942,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const { ctx, session, live } = screen;
     live.mode = null;
     const [W, H] = STATUS.tex;
+    sharpen(screen, W, H);
     const background = ctx.createLinearGradient(0, 0, 0, H);
     background.addColorStop(0, '#18212f'); background.addColorStop(1, '#111824');
     ctx.fillStyle = background;
@@ -980,6 +1031,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   function drawLive({ live, session }, time) {
     const { ctx } = live;
     const [W, H] = STATUS.tex;
+    sharpen(live, W, LIVE.h);
     ctx.clearRect(0, 0, W, LIVE.h);
     if (live.mode === 'waiting') {
       drawState(ctx, STATE.waiting, W);
@@ -1122,6 +1174,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const { ctx } = hud;
     const [W, H] = PLANET.tex;
     const now = mode();
+    sharpen(hud, W, H);
     ctx.clearRect(0, 0, W, H);
     if (now !== 'board') drawTracking(ctx, now === 'both' ? Math.round(W * SPLIT) : W, H);
     if (now !== 'planet') drawBoard(ctx, boardBox(now), W, H);
@@ -1274,6 +1327,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   function drawLaunch(time) {
     const { ctx } = launch;
     const [W, H] = LAUNCH.tex;
+    sharpen(launch, W, H);
     const background = ctx.createLinearGradient(0, 0, 0, H);
     background.addColorStop(0, '#1a2332'); background.addColorStop(1, '#121a26');
     ctx.fillStyle = background;
@@ -1331,6 +1385,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   function drawMini(time) {
     const { ctx } = mini;
     const W = 256, H = 192;
+    sharpen(mini, W, H);
     ctx.fillStyle = '#121a26'; ctx.fillRect(0, 0, W, H);
     ctx.font = `bold 20px ${FONT}`;
     ctx.fillStyle = CLAUDE; ctx.fillText('✻', 14, 30);
@@ -1389,7 +1444,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     { mesh: miniGlass, key: miniKey, draw: drawMini },
   ].map(display => ({ ...display, drawn: null }));
   function refresh(display, time) {
-    const key = display.key(time);
+    const key = `${detail}|${display.key(time)}`;
     if (key === display.drawn) return false;
     display.drawn = key;
     display.draw(time);
@@ -1546,10 +1601,10 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     energise();
   }
 
-  let clock = 0;
+  let clock = 0, frameTime = 0;
   function update(delta, time) {
     if (!room.visible) return;
-    clock = time;
+    clock = time; frameTime = delta;
     pose(delta);
     chooseDefault();
     fitCentre();
@@ -1597,9 +1652,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // Draws the planet feed. The screen it lands on is hidden for that pass.
   let odd = false;
   function render(renderer) {
+    if (room.visible) fitDetail(frameTime, renderer);
     if (!room.visible || !targetId || fitted === 'board' || !frustum.intersectsObject(planetScreen.glass)) return;
     odd = !odd;
     if (!odd) return;
+    const scale = Math.min(detail, 2);
+    if (feed.width !== FEED[0] * scale) feed.setSize(FEED[0] * scale, FEED[1] * scale);
     planetScreen.glass.visible = false;
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(feed);
@@ -1696,13 +1754,15 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
 
   const savedFov = camera.fov;
   return {
-    place, update, render, drag, setSessions, setLights, setScreens,
+    place, update, render, drag, zoomBy, setSessions, setLights, setScreens,
+    setDetail(choice) { detailRange = DETAILS[choice] ?? DETAILS.zoom; },
     get visible() { return room.visible; },
     powerOn() { power = -POWER.wait; update(0, clock); },
     show(value) {
       if (value) {
         place();
-        look.yaw = look.yawTo = 0; look.pitch = look.pitchTo = REST_PITCH;
+        look.yaw = look.yawTo = 0; look.pitch = look.pitchTo = REST_PITCH; look.zoom = look.zoomTo = 1;
+        detail = detailRange[0]; settle = 0;
         override = picked = null; page = 0;
         chooseDefault(); fitCentre(); snap = true; track(0, 0);
         for (const display of displays) refresh(display, clock);

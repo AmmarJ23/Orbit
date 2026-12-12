@@ -721,6 +721,20 @@ canvas.addEventListener('pointermove', e => {
   stationHover = !hoveredProbe && !hovered && !hoveredAgent && !beaconHover && pickStation();
   canvas.style.cursor = hoveredAgent || beaconHover || hoveredProbe || hovered || stationHover ? 'pointer' : '';
 });
+// Zoom in the control room. WebKit reports a trackpad pinch as gesture events; Chromium reports it
+// as a wheel with Ctrl.
+const zoomRoom = (factor, e) => {
+  e.preventDefault();
+  if (passage.inside) controlRoom.zoomBy(factor, { x: e.clientX / innerWidth * 2 - 1, y: -e.clientY / innerHeight * 2 + 1 });
+};
+canvas.addEventListener('wheel', e => {
+  if (!passage.inside) return;
+  const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+  zoomRoom(Math.exp(-THREE.MathUtils.clamp(pixels, -60, 60) * (e.ctrlKey ? 0.01 : 0.004)), e);
+}, { passive: false });
+let pinch = 1;
+canvas.addEventListener('gesturestart', e => { pinch = 1; e.preventDefault(); });
+canvas.addEventListener('gesturechange', e => { zoomRoom(e.scale / pinch, e); pinch = e.scale; });
 canvas.addEventListener('pointerleave', () => { hovered = null; hoveredProbe = null; hoveredAgent = null; beaconHover = false; stationHover = false; });
 canvas.addEventListener('pointerdown', e => {
   if (passage.moving) { down = null; passage.finish(); return; }
@@ -1328,6 +1342,7 @@ function applySnapshot(snapshot, { settle, animate }) {
   agents.setCap(preferences.agentCap ?? 3);
   agentRoom = preferences.agentRoom === 'panel' ? 'panel' : 'room';
   controlRoom.setLights(preferences.agentRoomLights ?? 'amber');
+  controlRoom.setDetail(preferences.agentRoomDetail);
   controlRoom.setScreens({ centre: preferences.agentCentre, finished: preferences.agentFinished });
   roomOpening = roomOpenings.some(([id]) => id === preferences.agentRoomOpening) ? preferences.agentRoomOpening : 'push';
   $('agent-room-opening').value = roomOpening;
