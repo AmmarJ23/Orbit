@@ -14,6 +14,7 @@ import { createProbes } from './probes.js';
 import { createProbeCallout } from './probe-callout.js';
 import { createPlanetNotes } from './planet-notes.js';
 import { createAgents } from './agents.js';
+import { radialFade } from './canvas-paint.js';
 import { createControlRoom } from './control-room.js';
 import { createRoomPassage, roomOpenings } from './room-passage.js';
 import { createAgentsView, stateNames as agentStateNames } from './agents-view.js';
@@ -126,9 +127,7 @@ function canvasTexture(size, draw) {
 const accretion = new THREE.Mesh(new THREE.RingGeometry(1.55, 3.3, 128, 1), new THREE.MeshBasicMaterial({
   map: canvasTexture(512, (g, s) => {
     const c = s / 2;
-    const fade = g.createRadialGradient(c, c, s * 0.23, c, c, s / 2);
-    fade.addColorStop(0, 'rgba(162,211,255,0.75)'); fade.addColorStop(0.35, 'rgba(121,191,255,0.32)'); fade.addColorStop(1, 'rgba(121,191,255,0)');
-    g.fillStyle = fade; g.fillRect(0, 0, s, s);
+    radialFade(g, { x: c, y: c, from: s * 0.23, to: s / 2, stops: [[0, 'rgba(162,211,255,0.75)'], [0.35, 'rgba(121,191,255,0.32)'], [1, 'rgba(121,191,255,0)']], w: s, h: s });
     g.lineCap = 'round';
     for (let i = 0; i < 70; i++) {
       const r = s * (0.25 + random() * 0.24);
@@ -144,9 +143,7 @@ const accretion = new THREE.Mesh(new THREE.RingGeometry(1.55, 3.3, 128, 1), new 
 accretion.rotation.x = -Math.PI / 2 + 0.12;
 scene.add(accretion);
 const radialSprite = (inner, outer) => canvasTexture(128, (g, s) => {
-  const gradient = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-  gradient.addColorStop(0, inner); gradient.addColorStop(1, outer);
-  g.fillStyle = gradient; g.fillRect(0, 0, s, s);
+  radialFade(g, { x: s / 2, y: s / 2, to: s / 2, stops: [[0, inner], [1, outer]], w: s, h: s });
 });
 const coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialSprite('rgba(121,191,255,0.45)', 'rgba(121,191,255,0)'), depthWrite: false, blending: THREE.AdditiveBlending }));
 coreGlow.scale.setScalar(6.5);
@@ -345,10 +342,7 @@ const depthLayer = new THREE.Group();
 const nebulaTexture = canvasTexture(256, (g, s) => {
   for (let i = 0; i < 14; i++) {
     const x = s * (0.2 + random() * 0.6), y = s * (0.3 + random() * 0.4), r = s * (0.12 + random() * 0.2);
-    const gradient = g.createRadialGradient(x, y, 0, x, y, r);
-    gradient.addColorStop(0, random() < 0.4 ? 'rgba(157,229,245,0.16)' : 'rgba(72,152,217,0.2)');
-    gradient.addColorStop(1, 'rgba(30,42,67,0)');
-    g.fillStyle = gradient; g.fillRect(0, 0, s, s);
+    radialFade(g, { x, y, to: r, stops: [[0, random() < 0.4 ? 'rgba(157,229,245,0.16)' : 'rgba(72,152,217,0.2)'], [1, 'rgba(30,42,67,0)']], w: s, h: s });
   }
 });
 for (const [x, y, z, size, turn] of [[-38, 14, -52, 70, 0.3], [30, 6, -58, 60, -0.5], [52, -4, 10, 54, 1.1], [-50, 2, 26, 48, 2]]) {

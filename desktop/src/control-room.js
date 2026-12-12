@@ -5,6 +5,7 @@
 // follow the Claude Code CLI. Drag to look around, scroll or pinch to zoom. See DISCUSSION.md, "Agents".
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { radialFade, verticalFade } from './canvas-paint.js';
 import { arrange, boardLayout, byUrgency, centreMode, listMode } from './session-board.js';
 
 const deg = THREE.MathUtils.degToRad;
@@ -221,9 +222,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const ROW = { button: 70, toggle: 168, knob: 266 };
   const stencil = '#dfe4ec';
   const faceTexture = canvasTexture(...FACE.px, (g, w, h) => {
-    const base = g.createLinearGradient(0, 0, 0, h);
-    base.addColorStop(0, '#2c333f'); base.addColorStop(1, '#232934');
-    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    verticalFade(g, 0, 0, w, h, '#2c333f', '#232934');
     // Screws at the corners and between the groups.
     const screw = (x, y) => {
       g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill();
@@ -364,9 +363,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // A horizontal face on top of a console. Returns a mapping from canvas pixels to room points.
   function consoleFace({ w, d, px, centre, draw }) {
     const texture = canvasTexture(px[0], px[1], (g, W, H) => {
-      const base = g.createLinearGradient(0, 0, 0, H);
-      base.addColorStop(0, '#2c333f'); base.addColorStop(1, '#232934');
-      g.fillStyle = base; g.fillRect(0, 0, W, H);
+      verticalFade(g, 0, 0, W, H, '#2c333f', '#232934');
       for (const x of [14, W - 14]) for (const y of [14, H - 14]) {
         g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, y, 8, 0, Math.PI * 2); g.fill();
         g.fillStyle = '#4a5363'; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
@@ -664,9 +661,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const width = 2 * CONSOLE.r * Math.sin((b - a) / 2);
     const px = [Math.round(width * STRIP.ppm), Math.round(STRIP.h * STRIP.ppm)];
     const texture = canvasTexture(...px, (g, W, H) => {
-      const base = g.createLinearGradient(0, 0, 0, H);
-      base.addColorStop(0, '#2c333f'); base.addColorStop(1, '#232934');
-      g.fillStyle = base; g.fillRect(0, 0, W, H);
+      verticalFade(g, 0, 0, W, H, '#2c333f', '#232934');
       g.fillStyle = '#4a5363'; g.fillRect(0, 0, W, 2);
       for (const x of [14, W - 14]) {
         g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, H / 2, 7, 0, Math.PI * 2); g.fill();
@@ -757,7 +752,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // it. Its strip has the step and fly keys, BOARD (swap the planet and the session board) and a
   // camera lamp.
   const FEED = [640, 358];
-  const feed = new THREE.WebGLRenderTarget(...FEED, { samples: 2 });
+  // Stored as sRGB: 8 linear bits are too coarse for the dark sky and show steps and specks.
+  const feed = new THREE.WebGLRenderTarget(...FEED, { samples: 2, colorSpace: THREE.SRGBColorSpace });
   const planetScreen = consoleScreen(-half, half, { map: feed.texture });
   planetScreen.glass.userData.action = { type: 'planet' };
   const hud = screenCanvas(PLANET.tex);
@@ -807,9 +803,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const panelBack = new THREE.Mesh(new THREE.BoxGeometry(PANEL.w + 0.02, PANEL.h + 0.02, 0.03), frame);
   panelBack.position.z = -0.016;
   const panelFace = new THREE.Mesh(new THREE.PlaneGeometry(PANEL.w, PANEL.h), new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0.25, map: canvasTexture(...PANEL.px, (g, W, H) => {
-    const base = g.createLinearGradient(0, 0, 0, H);
-    base.addColorStop(0, '#2c333f'); base.addColorStop(1, '#232934');
-    g.fillStyle = base; g.fillRect(0, 0, W, H);
+    verticalFade(g, 0, 0, W, H, '#2c333f', '#232934');
     for (const x of [16, W - 16]) for (const y of [16, H - 16]) {
       g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#4a5363'; g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill();
@@ -943,10 +937,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     live.mode = null;
     const [W, H] = STATUS.tex;
     sharpen(screen, W, H);
-    const background = ctx.createLinearGradient(0, 0, 0, H);
-    background.addColorStop(0, '#18212f'); background.addColorStop(1, '#111824');
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, W, H);
+    verticalFade(ctx, 0, 0, W, H, '#18212f', '#111824');
     if (!session) {
       ctx.fillStyle = INK.faint;
       ctx.font = `24px ${FONT}`;
@@ -1085,11 +1076,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       const g = canvas.getContext('2d');
       g.fillStyle = 'rgba(0,0,0,0.07)';
       for (let line = 0; line < H; line += 3) g.fillRect(0, line, W, 1);
-      const vignette = g.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H);
-      vignette.addColorStop(0, 'rgba(0,0,0,0)');
-      vignette.addColorStop(1, 'rgba(0,0,0,0.28)');
-      g.fillStyle = vignette;
-      g.fillRect(0, 0, W, H);
+      radialFade(g, { x: W / 2, y: H / 2, from: H * 0.45, to: H, stops: [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.28)']], w: W, h: H });
       overlays.set(size, canvas);
     }
     ctx.drawImage(overlays.get(size), 0, 0);
@@ -1254,10 +1241,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   function drawBoard(ctx, box, W, H) {
     const { left } = box;
     const narrow = left > 0;
-    const background = ctx.createLinearGradient(0, 0, 0, H);
-    background.addColorStop(0, '#18212f'); background.addColorStop(1, '#111824');
-    ctx.fillStyle = background;
-    ctx.fillRect(left, 0, W - left, H);
+    verticalFade(ctx, left, 0, W - left, H, '#18212f', '#111824');
     if (narrow) { ctx.fillStyle = INK.rule; ctx.fillRect(left, 0, 2, H); }
     ctx.font = `bold ${narrow ? 21 : 26}px ${FONT}`;
     ctx.fillStyle = INK.text;
@@ -1328,10 +1312,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const { ctx } = launch;
     const [W, H] = LAUNCH.tex;
     sharpen(launch, W, H);
-    const background = ctx.createLinearGradient(0, 0, 0, H);
-    background.addColorStop(0, '#1a2332'); background.addColorStop(1, '#121a26');
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, W, H);
+    verticalFade(ctx, 0, 0, W, H, '#1a2332', '#121a26');
     const target = current();
     ctx.font = `bold 28px ${FONT}`;
     ctx.fillStyle = CLAUDE;
