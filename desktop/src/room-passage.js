@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // frame dissolves over the new place, so the room takes clicks while the picture still fades.
 export const roomOpenings = [
   ['push', 'Push-in', 'Leans towards the station and dissolves into the room.'],
-  ['power', 'Power-on', 'Straight into the seat as the screens light up from the centre.'],
+  ['power', 'Power-on', 'Straight into the dark seat as the lights and screens come on.'],
   ['cut', 'Cut', 'A quick dip to dark. Always used when reduced motion is on.'],
   ['flight', 'Full flight', 'Flies the camera to the station. Click or press a key to skip it.'],
 ];

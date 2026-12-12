@@ -1207,25 +1207,57 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     snap = false;
   }
 
-  // Power-on: every screen starts dark and strikes in turn outwards from the planet screen, a
-  // little over-bright before it settles.
-  const STRIKE = { wait: 0.09, gap: 0.08, rise: 0.18 }; // The wait lets the still clear first.
+  // Power-on: the whole room starts dark. The ambient strips come up first, the main lights catch
+  // with one flicker, then the switches and screens strike outwards from the planet screen.
+  const POWER = { wait: 0.09, strips: 0.16, mains: 0.1, screens: 0.3, gap: 0.07, rise: 0.18, dark: 0.035 };
+  // The main lights, as [seconds after they start, level].
+  const CATCH = [[0, 0], [0.05, 0.5], [0.1, 0.16], [0.28, 1.12], [0.42, 1]];
   const circuits = [
     { panel: planetScreen, order: 0 }, { panel: launch, order: 1 },
     ...screens.map((screen, slot) => ({ panel: screen, order: Math.abs(STATUS.order[slot]) })),
   ];
+  const fillFull = fill.intensity, glowFull = glow.intensity;
+  const stripColour = new THREE.Color(CLAUDE);
+  // Sunlight from the scene also reaches the shell, so the dark comes from the surfaces themselves.
+  // Parts that set their own colour elsewhere (strips, lamps, screens) are left out.
+  const ownColour = new Set([led, ledSoft, launchButtonMaterial, ...buttons.map(button => button.material), ...screens.map(screen => screen.lampMaterial), ...circuits.map(({ panel }) => panel.glass.material)]);
+  const surfaces = new Map();
+  body.traverse(object => {
+    const material = object.isMesh ? object.material : null;
+    if (material && !material.transparent && !ownColour.has(material)) surfaces.set(material, material.color.clone());
+  });
   let power = Infinity; // Seconds since power-on.
-  function energise(delta) {
-    if (power === Infinity) return;
-    power += delta;
-    let settled = true;
+  let mains = 1; // The main lights' level; the lamps follow it.
+  const ramp = (from, length) => THREE.MathUtils.clamp((power - from) / length, 0, 1);
+  function catchLevel(t) {
+    if (t <= 0) return 0;
+    const next = CATCH.findIndex(([time]) => time > t);
+    if (next < 0) return 1;
+    const [t0, a] = CATCH[next - 1], [t1, b] = CATCH[next];
+    return THREE.MathUtils.lerp(a, b, (t - t0) / (t1 - t0));
+  }
+  function energise() {
+    const strips = ramp(0, POWER.strips);
+    mains = catchLevel(power - POWER.mains);
+    led.color.copy(stripColour).multiplyScalar(strips);
+    ledSoft.color.copy(led.color);
+    glow.intensity = glowFull * strips;
+    fill.intensity = fillFull * mains;
+    const lit = POWER.dark + (1 - POWER.dark) * mains;
+    for (const [material, colour] of surfaces) material.color.copy(colour).multiplyScalar(lit);
     for (const { panel, order } of circuits) {
-      const t = THREE.MathUtils.clamp((power - order * STRIKE.gap) / STRIKE.rise, 0, 1);
-      if (t < 1) settled = false;
+      const t = ramp(POWER.screens + order * POWER.gap, POWER.rise);
+      // A little over-bright before it settles.
       panel.glass.material.color.setScalar(t < 1 ? t * (1 + 1.2 * (1 - t)) : 1);
       panel.spill.material.opacity *= t;
+      if (panel === planetScreen) hudMesh.material.opacity = t;
     }
-    if (settled) power = Infinity;
+  }
+  const powered = POWER.screens + 3 * POWER.gap + POWER.rise;
+  function powerUp(delta) {
+    if (power === Infinity) return;
+    power = power + delta >= powered ? Infinity : power + delta;
+    energise();
   }
 
   let redraw = 0;
@@ -1253,22 +1285,22 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     }
     planetScreen.spill.material.opacity = 0.1;
     launch.spill.material.opacity = 0.08;
-    energise(delta);
+    powerUp(delta);
     // Strip lamps follow each screen's session; the launch button glows when a planet is tracked.
     for (const screen of screens) {
       const state = screen.session?.state ?? 'idle';
       screen.lampMaterial.map = stateLamps[state];
       const on = state === 'idle' ? 0.15 : state === 'waiting' ? (Math.sin(time * 3 + screen.phase) > 0 ? 1 : 0.2) : 1;
-      screen.lampMaterial.color.set(STATE[state]?.colour ?? '#ffffff').multiplyScalar(on);
+      screen.lampMaterial.color.set(STATE[state]?.colour ?? '#ffffff').multiplyScalar(on * mains);
     }
     const armed = launcher.panel(targetId).armed;
-    launchButtonMaterial.color.set(CLAUDE).multiplyScalar(launchState.flash > 0 ? 1.6 : armed ? (Math.floor(time * 4) % 2 ? 1.6 : 0.3) : targetId ? 0.9 + 0.1 * Math.sin(time * 2) : 0.15);
+    launchButtonMaterial.color.set(CLAUDE).multiplyScalar(launchState.flash > 0 ? 1.6 : armed ? (Math.floor(time * 4) % 2 ? 1.6 : 0.3) : targetId ? 0.9 + 0.1 * Math.sin(time * 2) : 0.15).multiplyScalar(mains);
     launchState.flash -= delta;
     for (const { material, colour, mode, phase } of buttons) {
       const blink = Math.sin(time * 2.2 + phase) > 0;
       const count = state => sessions.some(session => session.state === state);
       const on = mode === 'steady' || (mode === 'blink' && blink) || (mode === 'waiting' ? count('waiting') && blink : STATE[mode] && count(mode));
-      material.color.copy(colour).multiplyScalar(on ? 1 : 0.12);
+      material.color.copy(colour).multiplyScalar((on ? 1 : 0.12) * mains);
     }
     // Canvases redraw a few times a second: enough for the spinner, cheap on the GPU.
     redraw -= delta;
@@ -1299,7 +1331,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     led.visible = ledSoft.visible = !off;
     glow.visible = !off;
     const colour = LIGHTS[mode] ?? LIGHTS.amber;
-    led.color.set(colour); ledSoft.color.set(colour); glow.color.set(colour);
+    stripColour.set(colour); glow.color.set(colour);
+    if (power === Infinity) { led.color.copy(stripColour); ledSoft.color.copy(stripColour); }
   }
 
   const raycaster = new THREE.Raycaster();
@@ -1344,7 +1377,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   return {
     place, update, render, drag, setSessions, setLights,
     get visible() { return room.visible; },
-    powerOn() { power = -STRIKE.wait; energise(0); },
+    powerOn() { power = -POWER.wait; update(0, clock); },
     show(value) {
       if (value) {
         place();
@@ -1353,9 +1386,9 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
         for (const screen of screens) drawScreen(screen, 0);
         drawHud(0); drawLaunch(0);
       }
-      // Leaving mid power-on must not keep a screen dark for the next visit.
+      // Leaving mid power-on must not keep the room dark for the next visit.
       power = Infinity;
-      for (const { panel } of circuits) panel.glass.material.color.setScalar(1);
+      energise();
       camera.fov = value ? FOV : savedFov;
       camera.updateProjectionMatrix();
       room.visible = value;
