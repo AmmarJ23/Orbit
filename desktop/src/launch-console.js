@@ -3,6 +3,8 @@
 // prompt with attachments, then start a Claude Code session. The panel's REPO and PROMPT knobs and
 // its LAUNCH button use the same values without the console. Demo builds start a demo session.
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import redmineLogo from './assets/redmine.svg';
+import clickupLogo from './assets/clickup.svg';
 
 const $ = id => document.getElementById(id);
 const LIVE = import.meta.env.VITE_ORBIT_DEMO !== 'true' && isTauri();
@@ -26,7 +28,8 @@ const fullPrompt = (prompt, files) => {
   return text.startsWith('-') ? ` ${text}` : text;
 };
 const newId = () => (crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
-const sourceMark = task => task.source === 'ClickUp' ? 'CU' : 'RM';
+const logos = { Redmine: redmineLogo, ClickUp: clickupLogo };
+const sourceLogo = task => Object.assign(document.createElement('img'), { className: 'lc-src', src: logos[task.source], alt: task.source });
 
 export function createLaunchConsole({ agentsView, track, openAgentSettings, launchRect }) {
   let tasks = [];
@@ -187,7 +190,7 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
     const task = taskOf(form.taskId);
     els.task.replaceChildren();
     if (!task) { els.task.textContent = 'Choose a task'; return; }
-    els.task.append(Object.assign(document.createElement('span'), { className: `lc-src lc-src-${sourceMark(task)}`, textContent: sourceMark(task) }),
+    els.task.append(sourceLogo(task),
       Object.assign(document.createElement('span'), { className: 'lc-ref', textContent: taskRef(task) }),
       Object.assign(document.createElement('span'), { className: 'lc-title', textContent: task.title }),
       Object.assign(document.createElement('span'), { className: 'lc-faint', textContent: task.project ? ` · ${task.project}` : '' }));
@@ -216,7 +219,7 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
       row.setAttribute('role', 'option');
       row.dataset.id = task.id;
       row.setAttribute('aria-selected', String(task.id === form.taskId));
-      row.append(Object.assign(document.createElement('span'), { className: `lc-src lc-src-${sourceMark(task)}`, textContent: sourceMark(task) }),
+      row.append(sourceLogo(task),
         Object.assign(document.createElement('span'), { className: 'lc-ref', textContent: taskRef(task) }),
         Object.assign(document.createElement('span'), { className: 'lc-title', textContent: task.title }),
         Object.assign(document.createElement('span'), { className: 'lc-faint', textContent: [task.project, task.state === 'completed' ? 'done' : null].filter(Boolean).join(' · ') }));

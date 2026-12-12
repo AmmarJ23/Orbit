@@ -484,14 +484,14 @@ body.in-room :is(.planet-labels,.ring-labels,.arrival-tags,.agent-counts,#agent-
 .lc-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .lc-faint{color:var(--lc-faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lc-ref{color:var(--lc-amber);flex:none}
-.lc-src{flex:none;font-size:10px;font-weight:700;letter-spacing:.6px;padding:2px 5px;border-radius:4px;border:1px solid}
-.lc-src-RM{color:#9fd0ff;border-color:#79bfff66}.lc-src-CU{color:#c8b6ff;border-color:#a68bff66}
+.lc-src{flex:none;align-self:center;width:16px;height:16px}
 .lc-warn{margin:6px 0 0;color:#ffc46b;font-size:12px}
 .lc-warn-mark{flex:none;margin-left:auto;color:#ffc46b;font-size:11px}
 .lc-pop{position:absolute;z-index:3;left:0;right:0;top:calc(100% + 6px);background:#101824;border:1px solid #4a5978;border-radius:10px;box-shadow:0 18px 50px #000b;padding:10px;display:flex;flex-direction:column;gap:8px}
 .lc-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .lc-filters select{width:auto;margin:0;padding:5px 8px;background:#0e1520;font-size:12px;max-width:220px}
 .lc-chips{display:flex;gap:4px;flex-wrap:wrap}
+.lc-chips .lc-src{display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px}
 .lc-chips button{padding:5px 10px;font-size:12px;background:#0e1520;border-color:var(--lc-rule);color:var(--lc-dim)}
 .lc-chips button[aria-pressed=true]{border-color:var(--lc-amber);color:var(--lc-text);background:#d9775722}
 .lc-check{display:flex;align-items:center;gap:6px;color:var(--lc-dim);font-size:12px}.lc-check input{accent-color:var(--lc-amber);margin:0}
