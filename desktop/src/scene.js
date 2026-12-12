@@ -357,6 +357,7 @@ for (const [x, y, z, size, turn] of [[-38, 14, -52, 70, 0.3], [30, 6, -58, 60, -
   depthLayer.add(cloud);
 }
 const foreground = new THREE.Group();
+let showRocks = true;
 for (const [x, y, z, size] of [[-5.6, -3.9, -10, 1.5], [-3.9, -4.1, -9, 0.7], [5.8, -3.8, -10.5, 1.3], [4.1, -4.0, -8.5, 0.6]]) {
   const boulder = rock(size, 0x111a2c, 1);
   boulder.material.roughness = 1;
@@ -1124,6 +1125,8 @@ function updateScene(delta) {
 }
 // The backdrop centres on whatever the camera orbits, so both systems get the same sky.
 function updateBackdrop() {
+  // The rocks are fixed to the camera to frame the system; in the control room they would follow your gaze.
+  foreground.visible = showRocks && !passage.inside;
   const { sky, streak, direction, energy } = travel.out;
   const anchor = travel.active ? sky : controls.target;
   stars.position.copy(anchor); streaks.position.copy(anchor); depthLayer.position.copy(anchor);
@@ -1299,7 +1302,7 @@ function applySnapshot(snapshot, { settle, animate }) {
   showTravelStyle();
   stars.visible = preferences.stars;
   depthLayer.visible = preferences.nebula; $('nebula').checked = preferences.nebula;
-  foreground.visible = preferences.rocks; $('rocks').checked = preferences.rocks;
+  showRocks = preferences.rocks; $('rocks').checked = preferences.rocks;
   const sky = preferences.blackSky ? skyColors.black : skyColors.navy;
   renderer.setClearColor(sky); completionSystem.setSky(sky); $('black-sky').checked = preferences.blackSky;
   document.body.classList.toggle('black-sky', preferences.blackSky);
