@@ -327,6 +327,12 @@ Corrected on 2026-12-04: the control room is a first-person room, not a list pan
 - Bezel strips: under each console screen, in the panels' style. A status screen's strip has its name (MFD 1 to MFD 6), a **TRK** key that tracks the session's planet, and a lamp that shows the session's state. The planet screen's strip has **◀**, **FLY**, and **▶** keys.
 - The **Control room lights** setting sets the colour of the ambient strips: amber (the default), blue, or off.
 - The Agents setting has two forms: **Control room** (the default) and **Glass panel**, a list at the station.
+- **Control room opening**, added on 2026-12-12 because the 2.2 s flight became annoying with daily use:
+  - **Push-in** (the default): the camera leans towards the station and dissolves into the room, in about 0.6 s.
+  - **Power-on**: you are in the seat at once, and the screens light up from the centre.
+  - **Cut**: a short dip to dark. Reduced motion always uses it.
+  - **Full flight**: a 1.2 s flight to the station. A click on the scene or a key skips it.
+- The room opens directly from the completed system, and **Overview** takes you back there. Full flight uses Push-in for this case.
 
 ### Phase 2: tracking — decided 5 December 2026
 
@@ -580,6 +586,7 @@ A new **Agents** tab in settings holds:
 - The maximum number of craft on one planet.
 - The style of each state.
 - What the **Agents** tab opens: the control room or the glass panel.
+- How the control room opens (see below).
 - The colour of the control room lights.
 - **Demo agents**: add a fake craft to a planet, set its state, and remove it. Use these controls to review each state in phase 1.
 

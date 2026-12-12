@@ -441,8 +441,10 @@ body.panel-open:not(.agents-open) .agent-counts{visibility:hidden}
 .demo-agents{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:5px;max-height:180px;overflow:auto}
 .demo-agents li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:6px}.demo-agents span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
 #agent-cap,#agent-done-minutes,#agent-gone-minutes,#agent-silence-minutes,#agent-claude-path{width:100%;display:block;padding:8px 10px;margin-top:6px;border:1px solid var(--border);border-radius:8px;background:#151e32d9;color:var(--text);font:inherit;font-size:12px}
-/* Control room: the dip to dark through the hull, and the hint while you stand inside. */
-.room-veil{position:fixed;inset:0;background:#05080f;opacity:0;pointer-events:none;transition:opacity .3s;z-index:7}
+/* Control room: the dip to dark and the dissolving still of the last frame. Both sit below the
+   panels, so the header holds steady while the place changes. */
+.room-veil{position:fixed;inset:0;background:#05080f;opacity:0;pointer-events:none;transition:opacity .13s;z-index:2}
+.room-still{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
 .room-veil.dark{opacity:1}
 body.in-room :is(.planet-labels,.ring-labels,.arrival-tags,.agent-counts,#agent-tag,#station-label,#probe-tag){visibility:hidden}
 

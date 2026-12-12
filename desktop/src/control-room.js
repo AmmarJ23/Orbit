@@ -1207,6 +1207,27 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     snap = false;
   }
 
+  // Power-on: every screen starts dark and strikes in turn outwards from the planet screen, a
+  // little over-bright before it settles.
+  const STRIKE = { wait: 0.09, gap: 0.08, rise: 0.18 }; // The wait lets the still clear first.
+  const circuits = [
+    { panel: planetScreen, order: 0 }, { panel: launch, order: 1 },
+    ...screens.map((screen, slot) => ({ panel: screen, order: Math.abs(STATUS.order[slot]) })),
+  ];
+  let power = Infinity; // Seconds since power-on.
+  function energise(delta) {
+    if (power === Infinity) return;
+    power += delta;
+    let settled = true;
+    for (const { panel, order } of circuits) {
+      const t = THREE.MathUtils.clamp((power - order * STRIKE.gap) / STRIKE.rise, 0, 1);
+      if (t < 1) settled = false;
+      panel.glass.material.color.setScalar(t < 1 ? t * (1 + 1.2 * (1 - t)) : 1);
+      panel.spill.material.opacity *= t;
+    }
+    if (settled) power = Infinity;
+  }
+
   let redraw = 0;
   let clock = 0;
   function update(delta, time) {
@@ -1232,6 +1253,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     }
     planetScreen.spill.material.opacity = 0.1;
     launch.spill.material.opacity = 0.08;
+    energise(delta);
     // Strip lamps follow each screen's session; the launch button glows when a planet is tracked.
     for (const screen of screens) {
       const state = screen.session?.state ?? 'idle';
@@ -1322,6 +1344,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   return {
     place, update, render, drag, setSessions, setLights,
     get visible() { return room.visible; },
+    powerOn() { power = -STRIKE.wait; energise(0); },
     show(value) {
       if (value) {
         place();
@@ -1330,6 +1353,9 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
         for (const screen of screens) drawScreen(screen, 0);
         drawHud(0); drawLaunch(0);
       }
+      // Leaving mid power-on must not keep a screen dark for the next visit.
+      power = Infinity;
+      for (const { panel } of circuits) panel.glass.material.color.setScalar(1);
       camera.fov = value ? FOV : savedFov;
       camera.updateProjectionMatrix();
       room.visible = value;

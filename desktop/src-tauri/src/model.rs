@@ -240,6 +240,16 @@ pub enum AgentRoom {
     Room,
     Panel,
 }
+// How the Agents tab opens the control room (desktop/src/room-passage.js).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentRoomOpening {
+    #[default]
+    Push,
+    Power,
+    Cut,
+    Flight,
+}
 // The control room's ambient strips: the CLI's amber, the app's blue, or off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -379,6 +389,7 @@ pub struct Preferences {
     pub agent_done: AgentDone,
     pub agent_failed: AgentFailed,
     pub agent_room: AgentRoom,
+    pub agent_room_opening: AgentRoomOpening,
     pub agent_room_lights: AgentRoomLights,
     // Real sessions: transcript detail, lifetimes in minutes, and folders Orbit leaves out.
     pub agent_detail: AgentDetail,
@@ -457,6 +468,8 @@ struct StoredPreferences {
     #[serde(default)]
     agent_room: AgentRoom,
     #[serde(default)]
+    agent_room_opening: AgentRoomOpening,
+    #[serde(default)]
     agent_room_lights: AgentRoomLights,
     #[serde(default)]
     agent_detail: AgentDetail,
@@ -524,6 +537,7 @@ impl From<StoredPreferences> for Preferences {
             agent_done: stored.agent_done,
             agent_failed: stored.agent_failed,
             agent_room: stored.agent_room,
+            agent_room_opening: stored.agent_room_opening,
             agent_room_lights: stored.agent_room_lights,
             agent_detail: stored.agent_detail,
             agent_done_minutes: stored.agent_done_minutes,
@@ -579,6 +593,7 @@ impl Default for Preferences {
             agent_done: AgentDone::Trace,
             agent_failed: AgentFailed::Storm,
             agent_room: AgentRoom::Room,
+            agent_room_opening: AgentRoomOpening::Push,
             agent_room_lights: AgentRoomLights::Amber,
             agent_detail: AgentDetail::Full,
             agent_done_minutes: 30,
