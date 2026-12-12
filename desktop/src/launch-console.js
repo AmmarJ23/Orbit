@@ -31,6 +31,26 @@ const newId = () => (crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math
 const logos = { Redmine: redmineLogo, ClickUp: clickupLogo };
 const sourceLogo = task => Object.assign(document.createElement('img'), { className: 'lc-src', src: logos[task.source], alt: task.source });
 
+const stateOrder = { 'in-progress': 0, 'not-started': 1, completed: 2 };
+const priorityOrder = ['immediate', 'urgent', 'high', 'normal', 'low'];
+const priorityRank = task => {
+  const rank = priorityOrder.indexOf(task.priority?.toLowerCase());
+  return rank < 0 ? priorityOrder.length : rank;
+};
+// Highest ID first, Redmine before ClickUp. A longer ID is a higher one, which holds for Redmine's
+// numbers and for ClickUp's letters and digits.
+const byId = (a, b) => (a.source === 'ClickUp') - (b.source === 'ClickUp')
+  || b.externalId.length - a.externalId.length
+  || (a.externalId < b.externalId) - (a.externalId > b.externalId);
+const byState = (a, b) => stateOrder[a.state] - stateOrder[b.state];
+// `launched` maps a task ID to the time of its last launch.
+const taskSorts = {
+  suggested: launched => (a, b) => byState(a, b) || (launched.get(b.id) ?? 0) - (launched.get(a.id) ?? 0) || byId(a, b),
+  id: () => byId,
+  priority: () => (a, b) => priorityRank(a) - priorityRank(b) || byState(a, b) || byId(a, b),
+  title: () => (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }) || byId(a, b),
+};
+
 export function createLaunchConsole({ agentsView, track, openAgentSettings, launchRect }) {
   let tasks = [];
   let preferences = {};
@@ -40,7 +60,9 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
   const quick = { repo: 0, template: 0, armed: 0, busy: false, last: null };
   // Console state.
   const form = { launchId: newId(), taskId: null, repo: null, template: 0, edited: false, files: [], busy: false };
-  let filters = (() => { try { return { source: 'all', project: '', completed: false, ...JSON.parse(localStorage.getItem(FILTERS)) }; } catch { return { source: 'all', project: '', completed: false }; } })();
+  let filters = { source: 'all', project: '', completed: false, sort: 'suggested' };
+  try { filters = { ...filters, ...JSON.parse(localStorage.getItem(FILTERS)) }; } catch {}
+  if (!Object.hasOwn(taskSorts, filters.sort)) filters.sort = 'suggested';
   const taskOf = id => tasks.find(task => task.id === id) ?? null;
   const templates = () => (preferences.agentTemplates?.length ? preferences.agentTemplates : ['Work on {ref}: {title}\n{url}']);
 
@@ -85,6 +107,7 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
     if (!LIVE) {
       const title = request.prompt.split('\n').find(line => line.trim())?.trim() || task.title;
       agentsView.launch({ taskId: task.id, title, repo: request.repoName });
+      options.launches = [{ taskId: task.id, project: task.project, repo: request.repo, at: Date.now() }, ...options.launches];
       return { tracked: true, method: 'background' };
     }
     const result = await invoke('agents_launch', { request: {
@@ -143,7 +166,7 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
   const dialog = $('launch-console');
   const els = {
     task: $('launch-task'), taskPop: $('launch-task-pop'), taskSearch: $('launch-task-search'), taskList: $('launch-task-list'),
-    source: $('launch-source'), project: $('launch-project'), completed: $('launch-completed'),
+    source: $('launch-source'), project: $('launch-project'), sort: $('launch-sort'), completed: $('launch-completed'),
     repo: $('launch-repo'), repoPop: $('launch-repo-pop'), repoSearch: $('launch-repo-search'), repoList: $('launch-repo-list'), trust: $('launch-trust'),
     templates: $('launch-templates'), prompt: $('launch-prompt'), files: $('launch-files'), browse: $('launch-browse-files'),
     method: $('launch-method'), mode: $('launch-perm'), model: $('launch-model'), worktree: $('launch-worktree'), note: $('launch-note'),
@@ -197,11 +220,14 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
   }
   function visibleTasks() {
     const query = els.taskSearch.value.trim().toLowerCase();
+    const launched = new Map();
+    for (const { taskId, at } of options.launches) launched.set(taskId, Math.max(at, launched.get(taskId) ?? 0));
     return tasks.filter(task => !task.hidden
       && (filters.completed || task.state !== 'completed')
       && (filters.source === 'all' || task.source === filters.source)
       && (!filters.project || task.project === filters.project)
-      && (!query || [task.externalId, taskRef(task), task.title, task.project ?? ''].some(text => text.toLowerCase().includes(query))));
+      && (!query || [task.externalId, taskRef(task), task.title, task.project ?? ''].some(text => text.toLowerCase().includes(query))))
+      .sort(taskSorts[filters.sort](launched));
   }
   function drawFilters() {
     for (const chip of els.source.querySelectorAll('button')) chip.setAttribute('aria-pressed', String(chip.dataset.source === filters.source));
@@ -209,6 +235,7 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
     els.project.replaceChildren(new Option('All projects', ''), ...projects.map(project => new Option(project, project, false, project === filters.project)));
     if (filters.project && !projects.includes(filters.project)) filters.project = '';
     els.completed.checked = filters.completed;
+    els.sort.value = filters.sort;
   }
   function saveFilters() { try { localStorage.setItem(FILTERS, JSON.stringify(filters)); } catch {} }
   function drawTaskList() {
@@ -452,6 +479,7 @@ export function createLaunchConsole({ agentsView, track, openAgentSettings, laun
     saveFilters(); drawFilters(); drawTaskList();
   };
   els.project.onchange = () => { filters.project = els.project.value; saveFilters(); drawTaskList(); };
+  els.sort.onchange = () => { filters.sort = els.sort.value; saveFilters(); drawTaskList(); };
   els.completed.onchange = () => { filters.completed = els.completed.checked; saveFilters(); drawTaskList(); };
   dialog.addEventListener('pointerdown', event => {
     if (openPop && !event.target.closest('.lc-combo')) closePop();
