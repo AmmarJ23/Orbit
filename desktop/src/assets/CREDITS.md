@@ -4,3 +4,4 @@
 - `clickup.svg`: ClickUp logo, a trademark of ClickUp. Path from Simple Icons (simple-icons@13.21.0), coloured with ClickUp's brand gradients.
 
 Both marks identify the connected source only; Orbit is not affiliated with either project.
+- `agent-mark.svg`: Orbit's own agent icon. `design/agent-icon/final.py` writes it.

@@ -5,6 +5,7 @@
 // follow the Claude Code CLI. Drag to look around, scroll or pinch to zoom. See DISCUSSION.md, "Agents".
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { drawAgentMark, MARK_FACETS } from './agent-mark.js';
 import { radialFade, verticalFade } from './canvas-paint.js';
 import { arrange, boardLayout, byUrgency, centreMode, listMode } from './session-board.js';
 
@@ -39,7 +40,6 @@ const STATE = {
 };
 const CLAUDE = '#d97757'; // The CLI's accent.
 const LIGHTS = { amber: CLAUDE, blue: '#79bfff' };
-const SPINNER = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢'];
 const VERBS = ['Thinking', 'Reading', 'Pondering', 'Tracing', 'Weighing', 'Drafting'];
 const FONT = '"SF Mono", Menlo, "JetBrains Mono", ui-monospace, monospace';
 const INK = { text: '#eef1f6', dim: '#a9b3c4', faint: '#7f8aa0', rule: '#34405a', panel: '#141c29', prompt: '#202a3a' };
@@ -447,7 +447,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     g.fillText('MAX', 380, SLOT.from + 14); g.fillText('IDLE', 380, SLOT.to - 4);
     frameGroup(g, 730, 40, 280, 250, 'SYSTEMS');
     frameGroup(g, 730, 320, 280, 220, null);
-    g.font = `bold 30px ${FONT}`; g.fillStyle = CLAUDE; g.fillText('✻', 756, 446);
+    drawAgentMark(g, 752, 435, 38); g.font = `bold 30px ${FONT}`;
     g.fillStyle = stencil; g.fillText('ORBIT', 798, 446);
     g.font = `13px ${FONT}`; g.fillStyle = '#aab3c2'; g.textAlign = 'center'; g.fillText('SCROLL', 960, 520);
     g.textAlign = 'left';
@@ -808,7 +808,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#4a5363'; g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill();
     }
-    g.font = `bold 26px ${FONT}`; g.fillStyle = CLAUDE; g.fillText('✻', 40, 62);
+    drawAgentMark(g, 36, 53, 32); g.font = `bold 26px ${FONT}`;
     g.fillStyle = stencil; g.fillText('LAUNCH CONTROL', 76, 62);
     g.strokeStyle = stencil; g.lineWidth = 3; g.strokeRect(26, 86, 652, 340);
     g.strokeRect(706, 86, 160, 340);
@@ -941,7 +941,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     if (!session) {
       ctx.fillStyle = INK.faint;
       ctx.font = `24px ${FONT}`;
-      ctx.fillText('✻ standing by', 40, H / 2);
+      drawAgentMark(ctx, 40, H / 2 - 8, 30, { tone: INK.faint });
+      ctx.fillText('standing by', 80, H / 2);
     } else if (!screen.full && screen.group.length > 1) {
       drawShared(ctx, screen, W, H);
     } else if (screen.full) {
@@ -968,8 +969,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       // The state band. While a session waits it pulses, so the live strip has it instead.
       if (session.state === 'waiting') { live.mode = 'waiting'; live.moveTo(0); } else drawState(ctx, state, W);
       ctx.font = `bold 24px ${FONT}`;
-      ctx.fillStyle = CLAUDE;
-      ctx.fillText('✻', 28, 54);
+      drawAgentMark(ctx, 26, 45, 30);
       ctx.fillStyle = INK.text;
       ctx.fillText(clip(ctx, session.title, W - 330), 62, 54);
       ctx.font = `17px ${FONT}`;
@@ -1029,13 +1029,13 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       // The accent frame of a tracked session covers the band.
       if (session.taskId && session.taskId === targetId) ctx.clearRect(0, 0, W, 14);
     } else {
-      const glyph = SPINNER[Math.floor(time * 8) % SPINNER.length];
       const verb = VERBS[(hash(session.id) + Math.floor(time / 6)) % VERBS.length];
       ctx.font = `18px ${FONT}`;
+      drawAgentMark(ctx, 26, 34, 24, { lit: Math.floor(time * 8) % MARK_FACETS });
       ctx.fillStyle = CLAUDE;
-      ctx.fillText(`${glyph} ${verb}…`, 28, 40);
+      ctx.fillText(`${verb}…`, 58, 40);
       ctx.fillStyle = INK.faint;
-      ctx.fillText(`(${Math.floor(time % 60 + 4)}s · esc to interrupt)`, 28 + ctx.measureText(`${glyph} ${verb}… `).width, 40);
+      ctx.fillText(`(${Math.floor(time % 60 + 4)}s · esc to interrupt)`, 58 + ctx.measureText(`${verb}… `).width, 40);
     }
     // The screen's scanlines, only over what is drawn here.
     ctx.globalCompositeOperation = 'source-atop';
@@ -1174,12 +1174,11 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const narrow = W < PLANET.tex[0];
     const all = list();
     const target = current();
-    // Top bar: the CLI mark, what is tracked, and its place in the list.
+    // Top bar: the agent icon, what is tracked, and its place in the list.
     ctx.fillStyle = 'rgba(10,15,24,0.72)';
     ctx.fillRect(0, 0, W, 70);
     ctx.font = `bold ${narrow ? 20 : 26}px ${FONT}`;
-    ctx.fillStyle = CLAUDE;
-    ctx.fillText('✻', narrow ? 16 : 26, 45);
+    drawAgentMark(ctx, narrow ? 12 : 24, narrow ? 38 : 36, narrow ? 26 : 32);
     let offset = narrow ? 42 : 62;
     if (!narrow) {
       ctx.fillStyle = INK.faint;
@@ -1315,8 +1314,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     verticalFade(ctx, 0, 0, W, H, '#1a2332', '#121a26');
     const target = current();
     ctx.font = `bold 28px ${FONT}`;
-    ctx.fillStyle = CLAUDE;
-    ctx.fillText('✻', 30, 50);
+    drawAgentMark(ctx, 28, 40, 34);
     ctx.fillStyle = INK.text;
     ctx.fillText('Launch an agent', 68, 50);
     ctx.font = `18px ${FONT}`;
@@ -1369,7 +1367,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     sharpen(mini, W, H);
     ctx.fillStyle = '#121a26'; ctx.fillRect(0, 0, W, H);
     ctx.font = `bold 20px ${FONT}`;
-    ctx.fillStyle = CLAUDE; ctx.fillText('✻', 14, 30);
+    drawAgentMark(ctx, 10, 23, 25);
     ctx.fillStyle = INK.text; ctx.fillText('AGENTS', 40, 30);
     ctx.textAlign = 'right'; ctx.fillStyle = INK.faint; ctx.fillText(String(sessions.length), W - 14, 30); ctx.textAlign = 'left';
     ctx.font = `17px ${FONT}`;

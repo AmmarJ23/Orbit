@@ -469,7 +469,7 @@ body.in-room :is(.planet-labels,.ring-labels,.arrival-tags,.agent-counts,#agent-
 .launch-console form{display:flex;flex-direction:column;gap:14px;padding:20px 26px 18px;max-height:calc(100vh - 64px);overflow:auto}
 .launch-console button,.launch-console select,.launch-console input,.launch-console textarea{font-family:var(--lc-font)}
 .lc-head{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--lc-rule)}
-.lc-mark{color:var(--lc-amber);font-size:20px;font-weight:700}
+.lc-mark{flex:none}
 .lc-head h2{margin:0;font-size:17px;font-weight:700;letter-spacing:.2px;flex:1}
 .lc-tag{color:var(--lc-faint);font-size:12px}
 .lc-close{border:0;background:transparent;color:var(--lc-faint);padding:4px 8px;font-size:15px}.lc-close:hover:not(:disabled){background:#ffffff0d;color:var(--lc-text)}
