@@ -981,9 +981,12 @@ function leaveControlRoom() {
     if (id) focusTask(id);
   } });
 }
-// Any click or key skips a flight; the click does nothing else.
+// Any click or key skips a flight, and does nothing else.
 addEventListener('keydown', event => {
-  if (passage.moving && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && event.key !== 'Escape') passage.finish();
+  if (!passage.moving || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.key === 'Escape') return;
+  event.preventDefault();
+  event.stopPropagation(); // Otherwise Z would skip and also switch to Zen.
+  passage.finish();
 }, true);
 function positionCallout(card, point) {
   calloutPoint.copy(point).project(camera);
