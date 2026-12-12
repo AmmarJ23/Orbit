@@ -4,6 +4,7 @@
 // camera that tracks one planet, and a launch terminal for that planet. The type and colours
 // follow the Claude Code CLI. Drag to look around. See DISCUSSION.md, "Agents".
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const deg = THREE.MathUtils.degToRad;
 const S = 0.1; // Room units are metres; one metre is a tenth of a scene unit.
@@ -19,6 +20,10 @@ const CONSOLE = { r: 1.32, y: 1.16, h: 0.46, tilt: deg(-10), facet: deg(25) };
 const PLANET = { w: 0.82, h: CONSOLE.h, tex: [1024, 574] };
 const STATUS = { h: CONSOLE.h, tex: [700, 540], order: [-1, 1, -2, 2, -3, 3] };
 const LAUNCH = { w: 0.44, h: 0.22, tex: [800, 400] };
+// The planet screen's reticle, in HUD pixels: its centre, and the square its turning ring fills.
+const RETICLE = { x: PLANET.tex[0] / 2, y: PLANET.tex[1] / 2 + 20, ring: 264, colour: 'rgba(156,200,255,0.75)' };
+const LIVE = { h: 64 }; // The strip of a status screen that moves, in screen pixels.
+const REDRAW = 0.12; // Seconds between redraws of a screen that animates.
 const SLOTS = STATUS.order.length;
 const LOG_ROWS = Math.floor((STATUS.tex[1] - 70) / 28);
 const STATE = {
@@ -59,8 +64,13 @@ function demoLog(session) {
 }
 function clip(ctx, text, width) {
   if (ctx.measureText(text).width <= width) return text;
-  while (text.length > 1 && ctx.measureText(text + '…').width > width) text = text.slice(0, -1);
-  return text + '…';
+  // The longest start that fits. Transcript lines can be long, so halve instead of stepping.
+  let fits = 1, over = text.length;
+  while (over - fits > 1) {
+    const middle = (fits + over) >> 1;
+    if (ctx.measureText(text.slice(0, middle) + '…').width > width) over = middle; else fits = middle;
+  }
+  return text.slice(0, fits) + '…';
 }
 const elapsedText = started => {
   const minutes = Math.max(0, Math.round((Date.now() - started) / 60000));
@@ -107,6 +117,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const bezel = new THREE.MeshStandardMaterial({ color: 0x3a4354, roughness: 0.5, metalness: 0.6 });
   const rail = new THREE.MeshStandardMaterial({ color: 0x8e98aa, roughness: 0.4, metalness: 0.8 });
   const cable = new THREE.MeshStandardMaterial({ color: 0x151a22, roughness: 0.9 });
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff }); // Knob pointers and marks.
   // Ambient strips take the Room lights setting; toneMapped off keeps them vivid.
   const led = new THREE.MeshBasicMaterial({ color: CLAUDE, toneMapped: false });
   const ledSoft = new THREE.MeshBasicMaterial({ color: CLAUDE, transparent: true, opacity: 0.45, toneMapped: false });
@@ -297,7 +308,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       knob.position.set(at.x, at.y - 0.009, at.z);
       knob.rotation.y = (hash(group.name) % 5) * 0.5;
       knob.add(new THREE.Mesh(knobGeometry, bezel));
-      const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.003, 0.018), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.003, 0.018), white);
       pointer.position.set(0, -0.009, 0.009);
       knob.add(pointer);
       overhead.add(knob);
@@ -384,7 +395,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     knob.scale.setScalar(size);
     knob.rotation.y = turn;
     knob.add(new THREE.Mesh(knobGeometry, bezel));
-    const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.003, 0.018), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.003, 0.018), white);
     pointer.position.set(0, 0.009, -0.009);
     knob.add(pointer);
     body.add(knob);
@@ -530,7 +541,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const trim = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.026, 24), rubber);
   trim.rotation.z = Math.PI / 2;
   trim.position.copy(trimAt).setY(trimAt.y - 0.03);
-  const mark = new THREE.Mesh(new THREE.BoxGeometry(0.027, 0.004, 0.006), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const mark = new THREE.Mesh(new THREE.BoxGeometry(0.027, 0.004, 0.006), white);
   mark.position.set(0, 0.05, 0);
   trim.add(mark);
   body.add(trim);
@@ -575,13 +586,13 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const outward = n => half + n * CONSOLE.facet;
   const edges = [-outward(3), -outward(2), -outward(1), -half, half, outward(1), outward(2), outward(3)];
   // The surface between two edge angles and two edge curves, finely divided so a texture maps
-  // without a kink.
-  function span(a, b, inset = 0, bottomEdge = low, topEdge = high) {
+  // without a kink. `across` and `up` pick a part of it.
+  function span(a, b, inset = 0, bottomEdge = low, topEdge = high, across = [0, 1], up = [0, 1]) {
     const geometry = new THREE.PlaneGeometry(1, 1, 16, 8);
     const position = geometry.attributes.position;
     const bottom = new THREE.Vector3(), top = new THREE.Vector3();
     for (let i = 0; i < position.count; i++) {
-      const u = position.getX(i) + 0.5, v = position.getY(i) + 0.5;
+      const u = THREE.MathUtils.lerp(...across, position.getX(i) + 0.5), v = THREE.MathUtils.lerp(...up, position.getY(i) + 0.5);
       bottom.lerpVectors(bottomEdge(a, inset), bottomEdge(b, inset), u);
       top.lerpVectors(topEdge(a, inset), topEdge(b, inset), u);
       position.setXYZ(i, ...bottom.lerp(top, v).toArray());
@@ -704,7 +715,21 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     softKey(bar, -width / 2 + 0.37, 'ACK', { key: 'ack', slot });
     softKey(bar, -width / 2 + 0.43, 'ASN', { key: 'assign', slot });
     const lampMaterial = lamp(bar, width / 2 - 0.06, stateLamps.idle, '#ffffff');
-    return Object.assign(screen, { session: null, key: '', log: [], full: false, nextLine: 2 + slot * 0.7, lampMaterial, phase: slot * 0.9 });
+    // What moves on the screen (the spinner, the waiting light) sits on its own thin strip, so the
+    // full screen uploads only when its text changes.
+    const liveCanvas = screenCanvas([STATUS.tex[0], LIVE.h]);
+    const liveMesh = new THREE.Mesh(span(a, b, 0.003), new THREE.MeshBasicMaterial({ map: liveCanvas.texture, transparent: true, toneMapped: false, depthWrite: false, side: THREE.DoubleSide }));
+    liveMesh.visible = false;
+    body.add(liveMesh);
+    const live = { ...liveCanvas, mesh: liveMesh, y: null, mode: null,
+      // Lays the strip over the screen from pixel row `y` down.
+      moveTo(y) {
+        if (live.y === y) return;
+        live.y = y;
+        liveMesh.geometry.dispose();
+        liveMesh.geometry = span(a, b, 0.003, low, high, [0, 1], [1 - (y + LIVE.h) / STATUS.tex[1], 1 - y / STATUS.tex[1]]);
+      } };
+    return Object.assign(screen, { live, session: null, key: '', content: '', log: [], full: false, nextLine: 2 + slot * 0.7, lampMaterial, phase: slot * 0.9 });
   });
 
   // Planet screen: a render target fed by a camera that tracks the chosen planet, with a HUD over
@@ -714,7 +739,22 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   planetScreen.glass.userData.action = { type: 'planet' };
   const hud = screenCanvas(PLANET.tex);
   const hudMesh = new THREE.Mesh(span(-half, half, 0.003), new THREE.MeshBasicMaterial({ map: hud.texture, transparent: true, toneMapped: false, depthWrite: false, side: THREE.DoubleSide }));
-  body.add(hudMesh);
+  // The reticle's ring of ticks turns all the time, so it has its own small texture that spins. The
+  // HUD canvas then changes only when its words do.
+  const ringTexture = canvasTexture(RETICLE.ring, RETICLE.ring, (g, w) => {
+    g.strokeStyle = RETICLE.colour; g.lineWidth = 2;
+    for (let i = 0; i < 24; i++) {
+      const a = i / 24 * Math.PI * 2, inner = i % 6 === 0 ? 112 : 122;
+      g.beginPath(); g.moveTo(w / 2 + Math.cos(a) * inner, w / 2 + Math.sin(a) * inner); g.lineTo(w / 2 + Math.cos(a) * 130, w / 2 + Math.sin(a) * 130); g.stroke();
+    }
+  });
+  ringTexture.center.set(0.5, 0.5);
+  ringTexture.anisotropy = 4;
+  const ringSpan = [RETICLE.x - RETICLE.ring / 2, RETICLE.x + RETICLE.ring / 2].map(x => x / PLANET.tex[0]);
+  const ringRise = [RETICLE.y + RETICLE.ring / 2, RETICLE.y - RETICLE.ring / 2].map(y => 1 - y / PLANET.tex[1]);
+  const ringMesh = new THREE.Mesh(span(-half, half, 0.0035, low, high, ringSpan, ringRise), new THREE.MeshBasicMaterial({ map: ringTexture, transparent: true, toneMapped: false, depthWrite: false, side: THREE.DoubleSide }));
+  ringMesh.renderOrder = 1; // Over the HUD.
+  body.add(hudMesh, ringMesh);
   {
     strip(-half, half, 'TRACK');
     const bar = mount(-half, half, 0.5, 0.5);
@@ -781,7 +821,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     cap.rotation.x = Math.PI / 2;
     cap.scale.setScalar(1.3);
     cap.userData.action = { type: 'key', key: name };
-    const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.022, 0.003), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.022, 0.003), white);
     pointer.position.set(0, 0.011, 0.013);
     knob.add(cap, pointer);
     keys.push(cap);
@@ -841,7 +881,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
 
   // Status screens: Claude Code CLI type on a lit dark-blue panel, with faint scanlines.
   function drawScreen(screen, time) {
-    const { ctx, session } = screen;
+    const { ctx, session, live } = screen;
+    live.mode = null;
     const [W, H] = STATUS.tex;
     const background = ctx.createLinearGradient(0, 0, 0, H);
     background.addColorStop(0, '#18212f'); background.addColorStop(1, '#111824');
@@ -872,17 +913,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       for (const line of shown) { drawLine(ctx, line, y, W); y += 28; }
     } else {
       const state = STATE[session.state];
-      const blink = session.state === 'waiting' ? 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(time * 3)) : 1;
-      // A band in the state's colour along the top: the screen's state from across the room.
-      ctx.globalAlpha = blink;
-      ctx.fillStyle = state.colour;
-      ctx.fillRect(0, 0, W, 10);
-      ctx.beginPath(); ctx.arc(W - 36, 46, 10, 0, Math.PI * 2); ctx.fill();
-      ctx.font = `bold 19px ${FONT}`;
-      ctx.textAlign = 'right';
-      ctx.fillText(state.label, W - 56, 53);
-      ctx.textAlign = 'left';
-      ctx.globalAlpha = 1;
+      // The state band. While a session waits it pulses, so the live strip has it instead.
+      if (session.state === 'waiting') { live.mode = 'waiting'; live.moveTo(0); } else drawState(ctx, state, W);
       ctx.font = `bold 24px ${FONT}`;
       ctx.fillStyle = CLAUDE;
       ctx.fillText('✻', 28, 54);
@@ -901,12 +933,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       ctx.font = `18px ${FONT}`;
       for (const line of screen.log.slice(-rows)) { drawLine(ctx, line, y, W); y += lineHeight; }
       if (session.state === 'working') {
-        const glyph = SPINNER[Math.floor(time * 8) % SPINNER.length];
-        const verb = VERBS[(hash(session.id) + Math.floor(time / 6)) % VERBS.length];
-        ctx.fillStyle = CLAUDE;
-        ctx.fillText(`${glyph} ${verb}…`, 28, y + 8);
-        ctx.fillStyle = INK.faint;
-        ctx.fillText(`(${Math.floor(time % 60 + 4)}s · esc to interrupt)`, 28 + ctx.measureText(`${glyph} ${verb}… `).width, y + 8);
+        live.mode = 'working';
+        live.moveTo(y + 8 - 40); // The spinner's baseline is 40 pixels down the strip.
       }
     }
     // Screens whose session is on the tracked planet get an accent frame.
@@ -917,15 +945,61 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     }
     scanlines(ctx, W, H);
     screen.texture.needsUpdate = true;
+    live.mesh.visible = Boolean(live.mode);
+    if (live.mode) drawLive(screen, time);
   }
+  // A band in the state's colour along the top, and its name: the screen's state from across the room.
+  function drawState(ctx, state, W) {
+    ctx.fillStyle = state.colour;
+    ctx.fillRect(0, 0, W, 10);
+    ctx.beginPath(); ctx.arc(W - 36, 46, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.font = `bold 19px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(state.label, W - 56, 53);
+    ctx.textAlign = 'left';
+  }
+  // The waiting light pulses through the strip's opacity (see update), so it needs no redraw.
+  function drawLive({ live, session }, time) {
+    const { ctx } = live;
+    const [W, H] = STATUS.tex;
+    ctx.clearRect(0, 0, W, LIVE.h);
+    if (live.mode === 'waiting') {
+      drawState(ctx, STATE.waiting, W);
+      // The accent frame of a tracked session covers the band.
+      if (session.taskId && session.taskId === targetId) ctx.clearRect(0, 0, W, 14);
+    } else {
+      const glyph = SPINNER[Math.floor(time * 8) % SPINNER.length];
+      const verb = VERBS[(hash(session.id) + Math.floor(time / 6)) % VERBS.length];
+      ctx.font = `18px ${FONT}`;
+      ctx.fillStyle = CLAUDE;
+      ctx.fillText(`${glyph} ${verb}…`, 28, 40);
+      ctx.fillStyle = INK.faint;
+      ctx.fillText(`(${Math.floor(time % 60 + 4)}s · esc to interrupt)`, 28 + ctx.measureText(`${glyph} ${verb}… `).width, 40);
+    }
+    // The screen's scanlines, only over what is drawn here.
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.translate(0, -live.y);
+    scanlines(ctx, W, H);
+    ctx.translate(0, live.y);
+    ctx.globalCompositeOperation = 'source-over';
+    live.texture.needsUpdate = true;
+  }
+  const overlays = new Map(); // Scanlines and vignette, drawn once for each screen size.
   function scanlines(ctx, W, H) {
-    ctx.fillStyle = 'rgba(0,0,0,0.07)';
-    for (let line = 0; line < H; line += 3) ctx.fillRect(0, line, W, 1);
-    const vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H);
-    vignette.addColorStop(0, 'rgba(0,0,0,0)');
-    vignette.addColorStop(1, 'rgba(0,0,0,0.28)');
-    ctx.fillStyle = vignette;
-    ctx.fillRect(0, 0, W, H);
+    const size = `${W}x${H}`;
+    if (!overlays.has(size)) {
+      const canvas = Object.assign(document.createElement('canvas'), { width: W, height: H });
+      const g = canvas.getContext('2d');
+      g.fillStyle = 'rgba(0,0,0,0.07)';
+      for (let line = 0; line < H; line += 3) g.fillRect(0, line, W, 1);
+      const vignette = g.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H);
+      vignette.addColorStop(0, 'rgba(0,0,0,0)');
+      vignette.addColorStop(1, 'rgba(0,0,0,0.28)');
+      g.fillStyle = vignette;
+      g.fillRect(0, 0, W, H);
+      overlays.set(size, canvas);
+    }
+    ctx.drawImage(overlays.get(size), 0, 0);
   }
   function drawLine(ctx, line, y, W) {
     const max = W - 70;
@@ -972,7 +1046,6 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       if (screen.session?.id === id) screen.full = { lines, page: 0 };
     } else if ((screen.full.page + 1) * LOG_ROWS < screen.full.lines.length) screen.full.page += 1;
     else screen.full = false;
-    drawScreen(screen, clock);
   }
 
   // The tracked planet: chosen with the arrows on the planet screen, shared with the launch terminal.
@@ -995,7 +1068,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     targetId = all[(index + direction + all.length) % all.length].id;
   }
 
-  function drawHud(time) {
+  function drawHud() {
     const { ctx } = hud;
     const [W, H] = PLANET.tex;
     ctx.clearRect(0, 0, W, H);
@@ -1014,22 +1087,16 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     ctx.fillText(clip(ctx, target?.title ?? 'No planets in the system', W - offset - 120), offset, 45);
     ctx.textAlign = 'right';
     ctx.fillStyle = INK.faint;
-    if (target) ctx.fillText(`${all.indexOf(target) + 1}/${all.length}`, W - 26, 45);
+    if (target) ctx.fillText(`${all.findIndex(item => item.id === target.id) + 1}/${all.length}`, W - 26, 45);
     ctx.textAlign = 'left';
-    // Reticle: corner brackets and a slow turning ring of ticks.
-    ctx.strokeStyle = 'rgba(156,200,255,0.75)';
+    // Reticle: corner brackets. The ring of ticks inside them is its own mesh.
+    ctx.strokeStyle = RETICLE.colour;
     ctx.lineWidth = 3;
-    const cx = W / 2, cy = H / 2 + 20, r = 150;
+    const cx = RETICLE.x, cy = RETICLE.y, r = 150;
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       ctx.beginPath();
       ctx.moveTo(cx + sx * r, cy + sy * (r - 40)); ctx.lineTo(cx + sx * r, cy + sy * r); ctx.lineTo(cx + sx * (r - 40), cy + sy * r);
       ctx.stroke();
-    }
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 24; i++) {
-      const a = i / 24 * Math.PI * 2 + time * 0.2;
-      const inner = i % 6 === 0 ? 112 : 122;
-      ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner); ctx.lineTo(cx + Math.cos(a) * 130, cy + Math.sin(a) * 130); ctx.stroke();
     }
     // Arrows to step through the planets.
     if (all.length > 1) for (const [x, glyph] of [[60, '◀'], [W - 60, '▶']]) {
@@ -1063,6 +1130,18 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     hud.texture.needsUpdate = true;
   }
 
+  // The line under the button: what the next press does, or how the last launch went.
+  function launchFooter(state) {
+    const last = state.last;
+    const notice = launchState.notice && performance.now() - launchState.notice.at < 8000 ? launchState.notice.text : null;
+    const ago = last ? Math.round((performance.now() - last.at) / 1000) : 0;
+    if (state.armed) return { text: state.command };
+    if (notice) return { text: notice, failed: true };
+    if (last && !last.ok && ago < 30) return { text: `✗ ${last.error}`, failed: true };
+    if (last?.ok && last.notice && ago < 30) return { text: `! ${last.notice}` };
+    if (last?.ok && ago < 120) return { text: `✓ Launched “${last.title}” · ${ago}s ago${last.tracked === false ? ' · not tracked' : last.method === 'terminal' ? ' · press Enter in the terminal' : ''}` };
+    return { text: state.note || 'Select this screen to open the launch console.' };
+  }
   function drawLaunch(time) {
     const { ctx } = launch;
     const [W, H] = LAUNCH.tex;
@@ -1111,17 +1190,9 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     ctx.globalAlpha = 1;
     ctx.font = `18px ${FONT}`;
     ctx.fillStyle = INK.faint;
-    const last = state.last;
-    const notice = launchState.notice && performance.now() - launchState.notice.at < 8000 ? launchState.notice.text : null;
-    const ago = last ? Math.round((performance.now() - last.at) / 1000) : 0;
-    let footer = 'Select this screen to open the launch console.';
-    if (state.armed) footer = state.command;
-    else if (notice) { footer = notice; ctx.fillStyle = STATE.failed.colour; }
-    else if (last && !last.ok && ago < 30) { footer = `✗ ${last.error}`; ctx.fillStyle = STATE.failed.colour; }
-    else if (last?.ok && last.notice && ago < 30) footer = `! ${last.notice}`;
-    else if (last?.ok && ago < 120) footer = `✓ Launched “${last.title}” · ${ago}s ago${last.tracked === false ? ' · not tracked' : last.method === 'terminal' ? ' · press Enter in the terminal' : ''}`;
-    else if (state.note) footer = state.note;
-    ctx.fillText(clip(ctx, footer, W - 60), 30, 366);
+    const footer = launchFooter(state);
+    if (footer.failed) ctx.fillStyle = STATE.failed.colour;
+    ctx.fillText(clip(ctx, footer.text, W - 60), 30, 366);
     scanlines(ctx, W, H);
     launch.texture.needsUpdate = true;
   }
@@ -1166,6 +1237,64 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     mini.texture.needsUpdate = true;
   }
 
+  // Each display has a key made of everything it shows. The display is drawn again only when its key
+  // changes: uploading a canvas to the GPU stalls WebKit for about 3 ms, so all of them at once drop
+  // frames. `beat` counts the steps of the parts that animate.
+  const beat = time => Math.floor(time / REDRAW);
+  const contentOf = ({ session, log }) => JSON.stringify([session.id, session.state, session.title, session.taskName, session.branch, session.repo, session.elapsed, session.demo, log]);
+  function screenKey(screen) {
+    const { session, full } = screen;
+    if (!session) return 'idle';
+    return `${full ? `${full.page}/${full.lines.length}` : ''}|${Boolean(session.taskId) && session.taskId === targetId}|${screen.content}`;
+  }
+  function hudKey() {
+    const all = list();
+    const index = all.findIndex(target => target.id === targetId);
+    const here = index < 0 ? [] : sessions.filter(session => session.taskId === targetId).map(session => session.state).sort();
+    return JSON.stringify([targetId, all[index]?.title, index, all.length, here]);
+  }
+  function launchKey(time) {
+    const state = launcher.panel(targetId);
+    return JSON.stringify([targetId, current()?.title, state.demo, state.method, state.repo?.name, state.repo?.trusted, state.prompt, state.templates, state.ready, state.busy, state.armed,
+      launchState.flash > 0, Math.floor(time * 2) % 2, state.armed && Math.floor(time * 4) % 2, launchFooter(state)]);
+  }
+  function miniKey(time) {
+    if (sessions.length > SLOTS) return JSON.stringify(sessions.map(session => [session.state, session.title]));
+    const states = sessions.map(session => session.state).sort();
+    return `${states}|${states.includes('waiting') ? beat(time) : ''}`;
+  }
+  const displays = [
+    ...screens.map(screen => ({ mesh: screen.glass, key: () => screenKey(screen), draw: time => drawScreen(screen, time) })),
+    ...screens.map(screen => ({ mesh: screen.live.mesh, key: time => screen.live.mode === 'working' ? beat(time) : 'still', draw: time => { if (screen.live.mode === 'working') drawLive(screen, time); } })),
+    { mesh: hudMesh, key: hudKey, draw: drawHud },
+    { mesh: launchGlass, key: launchKey, draw: drawLaunch },
+    { mesh: miniGlass, key: miniKey, draw: drawMini },
+  ].map(display => ({ ...display, drawn: null }));
+  function refresh(display, time) {
+    const key = display.key(time);
+    if (key === display.drawn) return false;
+    display.drawn = key;
+    display.draw(time);
+    return true;
+  }
+  const frustum = new THREE.Frustum();
+  const viewProjection = new THREE.Matrix4();
+  // What the seat sees now, for work that only matters on a screen in view.
+  function aimFrustum() {
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  }
+  // Takes turns: one display a frame at 60 fps, more at slower frame limits, so the pace stays the same.
+  let turn = 0;
+  function refreshDisplays(delta, time) {
+    let left = Math.max(1, Math.round(delta * 60));
+    for (let i = 0; i < displays.length && left > 0; i++) {
+      const display = displays[turn];
+      turn = (turn + 1) % displays.length;
+      if (frustum.intersectsObject(display.mesh) && refresh(display, time)) left -= 1;
+    }
+  }
+
   // Sessions: waiting, then failed, working and done, the most recent first in each state. The top
   // six get screens. A session keeps its screen while it stays in the top six; a new one takes the
   // free screen nearest the centre. The rest are a count on the side console's display.
@@ -1185,6 +1314,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
         const key = `${session.id}:${session.state}`;
         if (screen.key !== key) { screen.key = key; screen.log = demoLog(session); }
       }
+      screen.content = contentOf(screen);
     }
   }
 
@@ -1249,8 +1379,9 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       const t = ramp(POWER.screens + order * POWER.gap, POWER.rise);
       // A little over-bright before it settles.
       panel.glass.material.color.setScalar(t < 1 ? t * (1 + 1.2 * (1 - t)) : 1);
+      panel.live?.mesh.material.color.copy(panel.glass.material.color);
       panel.spill.material.opacity *= t;
-      if (panel === planetScreen) hudMesh.material.opacity = t;
+      if (panel === planetScreen) hudMesh.material.opacity = ringMesh.material.opacity = t;
     }
   }
   const powered = POWER.screens + 3 * POWER.gap + POWER.rise;
@@ -1260,7 +1391,6 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     energise();
   }
 
-  let redraw = 0;
   let clock = 0;
   function update(delta, time) {
     if (!room.visible) return;
@@ -1272,6 +1402,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       const state = screen.session?.state;
       screen.spill.material.opacity = state ? 0.14 : 0.04;
       screen.spill.material.color.set(state ? STATE[state].colour : '#79bfff');
+      screen.live.mesh.material.opacity = screen.live.mode === 'waiting' ? 0.75 + 0.25 * Math.sin(time * 3) : 1;
       // Demo sessions that are working keep writing: a new tool call now and then.
       if (state === 'working' && !screen.session.lines) {
         screen.nextLine -= delta;
@@ -1279,6 +1410,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
           const [call, result] = TOOL_POOL[Math.floor(Math.random() * TOOL_POOL.length)];
           screen.log.push({ kind: 'tool', text: call }, { kind: 'result', text: result });
           screen.log = screen.log.slice(-40);
+          screen.content = contentOf(screen);
           screen.nextLine = 3 + Math.random() * 4;
         }
       }
@@ -1302,20 +1434,14 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       const on = mode === 'steady' || (mode === 'blink' && blink) || (mode === 'waiting' ? count('waiting') && blink : STATE[mode] && count(mode));
       material.color.copy(colour).multiplyScalar((on ? 1 : 0.12) * mains);
     }
-    // Canvases redraw a few times a second: enough for the spinner, cheap on the GPU.
-    redraw -= delta;
-    if (redraw <= 0) {
-      redraw = 0.12;
-      for (const screen of screens) drawScreen(screen, time);
-      drawHud(time);
-      drawLaunch(time);
-      drawMini(time);
-    }
+    ringTexture.rotation = -time * 0.2;
+    aimFrustum();
+    refreshDisplays(delta, time);
   }
   // Draws the planet feed. The screen it lands on is hidden for that pass.
   let odd = false;
   function render(renderer) {
-    if (!room.visible || !targetId) return;
+    if (!room.visible || !targetId || !frustum.intersectsObject(planetScreen.glass)) return;
     odd = !odd;
     if (!odd) return;
     planetScreen.glass.visible = false;
@@ -1373,6 +1499,29 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
 
   hit.track = taskId => taskId && taskId !== targetId && list().some(target => target.id === taskId) ? { type: 'track', taskId } : null;
 
+  // The shell, panels and switches never move, so each material's parts become one mesh: hundreds of
+  // draw calls fewer. Parts that react, move or light up on their own stay as they are.
+  function mergeFixedParts() {
+    const apart = new Set([...pickable, hudMesh, ringMesh, ...screens.map(screen => screen.live.mesh)]);
+    for (const knob of Object.values(launchKnobs)) knob.traverse(part => apart.add(part));
+    const groups = new Map();
+    body.updateWorldMatrix(true, true);
+    const toBody = body.matrixWorld.clone().invert();
+    body.traverse(part => {
+      if (!part.isMesh || apart.has(part)) return;
+      const { index, attributes } = part.geometry;
+      const kind = [part.material.uuid, Boolean(index), ...Object.keys(attributes).sort()].join();
+      if (!groups.has(kind)) groups.set(kind, []);
+      groups.get(kind).push({ part, matrix: toBody.clone().multiply(part.matrixWorld) });
+    });
+    for (const parts of groups.values()) for (const { part } of parts) part.removeFromParent();
+    for (const parts of groups.values()) {
+      const geometry = mergeGeometries(parts.map(({ part, matrix }) => part.geometry.clone().applyMatrix4(matrix)));
+      body.add(new THREE.Mesh(geometry, parts[0].part.material));
+    }
+  }
+  mergeFixedParts();
+
   const savedFov = camera.fov;
   return {
     place, update, render, drag, setSessions, setLights,
@@ -1383,8 +1532,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
         place();
         look.yaw = look.yawTo = 0; look.pitch = look.pitchTo = REST_PITCH;
         chooseDefault(); snap = true; track(0, 0);
-        for (const screen of screens) drawScreen(screen, 0);
-        drawHud(0); drawLaunch(0);
+        for (const display of displays) refresh(display, clock);
+        pose(0); aimFrustum();
       }
       // Leaving mid power-on must not keep the room dark for the next visit.
       power = Infinity;
@@ -1403,8 +1552,6 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     setTarget(id) {
       if (!id || !list().some(target => target.id === id)) return;
       targetId = id;
-      drawHud(clock); drawLaunch(clock);
-      for (const screen of screens) drawScreen(screen, clock);
     },
     // The launch screen's rectangle on the window, for the console to grow from.
     launchRect() {
@@ -1424,21 +1571,20 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     click(pointer) {
       const action = hit(pointer);
       if (!action) return null;
-      if (action.type === 'track') { targetId = action.taskId; drawHud(clock); for (const screen of screens) drawScreen(screen, clock); }
+      if (action.type === 'track') targetId = action.taskId;
       if (action.type === 'focus') return action.taskId;
       if (action.type === 'log') pageLog(screens[action.slot]);
       if (action.type === 'ack') onAck?.(action.id);
       if (action.type === 'assign') onAssign?.(action.id, action.taskId);
-      if (action.type === 'step') { step(action.direction); drawHud(clock); }
+      if (action.type === 'step') step(action.direction);
       if (action.type === 'repo' || action.type === 'prompt') { launcher.cycle(action.type, targetId); launchKnobs[action.type].rotation.z -= 0.6; }
       if (action.type === 'console') launcher.open(targetId);
       if (action.type === 'attach') onAttach?.(action.id).catch(error => { launchState.notice = { text: `✗ ${error}`, at: performance.now() }; });
       if (action.type === 'launch') {
         const wasArmed = launcher.panel(targetId).armed;
-        launcher.press(targetId).finally(() => drawLaunch(clock));
+        launcher.press(targetId);
         if (wasArmed) launchState.flash = 0.35;
       }
-      drawLaunch(clock);
       return null;
     },
   };

@@ -26,6 +26,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
   let sessions = [];
   let tasks = [];
   let open = false;
+  let listShown = false; // The glass list is on screen; the control room hides it.
   let highlighted = null;
   // Demo agents show until you connect Claude Code, unless you set the switch yourself.
   const showDemo = () => {
@@ -96,6 +97,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
 
   // Glass panel: one row per session, waiting sessions first.
   function drawRoom() {
+    if (!listShown) return;
     const list = $('agents-list');
     list.replaceChildren();
     const order = { waiting: 0, failed: 1, working: 2, done: 3 };
@@ -327,7 +329,8 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
     },
     setOpen(value, panel = true) {
       open = value;
-      $('agents-view').hidden = !(value && panel);
+      listShown = value && panel;
+      $('agents-view').hidden = !listShown;
       if (value) drawRoom(); else highlighted = null;
     },
     highlight(id) { highlighted = id; drawRoom(); },

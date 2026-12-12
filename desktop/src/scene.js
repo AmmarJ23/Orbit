@@ -1151,8 +1151,7 @@ function animate(now) {
   completionSystem.update(delta, paused, speed);
   probes.update(delta, paused ? 0 : delta * speed, simulationTime);
   agents.update(delta, paused ? 0 : delta * speed, simulationTime);
-  updateArrivalTags();
-  updateLabels();
+  if (!passage.inside) { updateArrivalTags(); updateLabels(); } // Hidden in the control room.
   updateOverlays(now);
   controlRoom.render(renderer);
   renderer.render(scene,camera);
