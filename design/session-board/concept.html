@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session board concept</title>
+<style>
+  :root {
+    --text: #eef1f6; --dim: #a9b3c4; --faint: #8b96ab; --rule: #34405a; --screen: #141c29;
+    --frame: #35527f; --frame-hi: #5f80b6; --claude: #d97757;
+    --working: #79bfff; --waiting: #ffc46b; --done: #9fe3bf; --failed: #ff8a8a;
+    --mono: "SF Mono", Menlo, "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: #08090c; color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--claude); outline-offset: 2px; }
+
+  #view { position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #view.dragging { cursor: grabbing; }
+  #sky { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #world { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
+  #ahead { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); padding: 8px 14px; border: 1px solid var(--rule); border-radius: 6px; background: #141c29; cursor: pointer; }
+
+  /* One facet of the console: housing, glass, bezel strip, and the dash below. 1000px is a metre. */
+  .facet { position: absolute; width: var(--w); margin-left: calc(var(--w) / -2); top: -256px; font-family: var(--mono); }
+  .housing { height: 26px; background: var(--frame-hi); }
+  .glass { position: relative; height: 460px; background: var(--screen); border: solid var(--frame); border-width: 0 4px; overflow: hidden; }
+  .strip { height: 62px; display: flex; align-items: center; gap: 10px; padding: 0 20px; background: var(--frame); }
+  .strip strong { font-size: 22px; margin-right: auto; }
+  .dash { height: 420px; background: linear-gradient(#1c2a44, #0b111d 60%); border-top: 10px solid #243a5e; }
+  .key { min-width: 46px; height: 34px; padding: 0 10px; border: 2px solid #22375a; border-radius: 3px; background: #7f98c4; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .key[aria-pressed="true"] { background: var(--claude); }
+  .key:disabled { opacity: .45; cursor: default; }
+  .lamp { padding: 5px 10px; border: 2px solid #22375a; background: #06080c; color: var(--s, var(--faint)); font-size: 13px; font-weight: 700; }
+
+  .working { --s: var(--working); } .waiting { --s: var(--waiting); } .done { --s: var(--done); } .failed { --s: var(--failed); }
+  .dot { flex: none; width: 13px; height: 13px; border-radius: 50%; background: var(--s); }
+  .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .full { height: 100%; padding: 20px 24px; border-top: 8px solid var(--s); }
+  .full header { display: flex; align-items: center; gap: 10px; color: var(--s); font-size: 16px; font-weight: 700; }
+  .full h2 { flex: 1; margin: 0; color: var(--text); font-size: 22px; }
+  .full .meta { margin: 6px 0 12px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); color: var(--dim); font-size: 16px; }
+  .full p { margin: 0 0 5px; font-size: 17px; }
+  .full .result { color: var(--faint); padding-left: 26px; }
+  .full .last { color: var(--s); }
+
+  .shared { height: 100%; display: flex; flex-direction: column; border-top: 8px solid var(--done); }
+  .shared > div { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 0 24px; }
+  .shared > div + div { border-top: 1px solid var(--rule); }
+  .shared header { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; }
+  .shared header span:nth-child(2) { flex: 1; }
+  .shared small { color: var(--dim); font-size: 15px; }
+  .shared .last { color: var(--done); font-size: 16px; }
+  .brought { box-shadow: inset 0 0 0 4px var(--claude); }
+  .off { display: grid; place-items: center; height: 100%; color: var(--faint); font-size: 18px; }
+
+  .centre { display: flex; height: 100%; }
+  .planet { position: relative; flex: 1; min-width: 0; background: #050609; }
+  .planet svg { width: 100%; height: 100%; display: block; }
+  .planet .name { position: absolute; left: 22px; right: 14px; top: 18px; font-size: 21px; font-weight: 700; }
+  .planet .more { position: absolute; left: 22px; bottom: 16px; font-size: 18px; color: var(--dim); }
+  .board { flex: 1; min-width: 0; padding: 14px 18px; }
+  .both .board { flex: 0 0 64%; border-left: 2px solid var(--rule); }
+  .board header { display: flex; align-items: baseline; gap: 18px; height: 38px; font-size: 18px; color: var(--dim); white-space: nowrap; }
+  .both .board header .working, .both .board header .done { display: none; }
+  .board header b { color: var(--text); font-size: 21px; margin-right: auto; }
+  .board header span { color: var(--s); }
+  .rows { display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--n), var(--h)); grid-auto-columns: minmax(0, 1fr); column-gap: 20px; }
+  .row { display: grid; grid-template-columns: 14px minmax(0, 1fr) 80px 56px 74px; align-items: center; gap: 12px; width: 100%; height: 100%; padding: 0 6px; border: 0; background: none; text-align: left; font-size: calc(var(--h) * .62); cursor: pointer; }
+  .rows.two .row, .both .row { grid-template-columns: 14px minmax(0, 1fr) 62px; }
+  .rows.two .task, .rows.two .time, .both .task, .both .time { display: none; }
+  .row:hover { background: #24324a; }
+  .row .task, .row .time { color: var(--dim); font-size: .88em; }
+  .row .where { color: var(--faint); font-size: .84em; text-align: right; }
+  .row.waiting .name { color: var(--waiting); font-weight: 700; }
+  .row.pinned .where { color: var(--claude); font-weight: 700; }
+
+  #controls { display: flex; flex-wrap: wrap; align-items: end; gap: 14px 32px; padding: 14px 20px 16px; background: #10151f; border-top: 1px solid var(--rule); }
+  #controls fieldset { margin: 0; padding: 0; border: 0; }
+  #controls legend, #controls .label { display: block; padding: 0; margin-bottom: 6px; color: var(--dim); }
+  .choices { display: flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+  .choices label { position: relative; padding: 7px 12px; cursor: pointer; }
+  .choices label + label { border-left: 1px solid var(--rule); }
+  .choices input { position: absolute; opacity: 0; }
+  .choices label:has(:checked) { background: var(--text); color: #10151f; }
+  .choices label:has(:focus-visible) { outline: 2px solid var(--claude); outline-offset: -2px; }
+  #count { width: 200px; accent-color: var(--claude); display: block; height: 34px; margin: 0; }
+  #tally { margin: 0 0 7px auto; color: var(--dim); font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main id="view" aria-label="Cockpit screens. Drag, or use the left and right arrow keys, to look around." tabindex="0">
+  <canvas id="sky"></canvas>
+  <div id="world"></div>
+  <button id="ahead" hidden>Look ahead</button>
+</main>
+<form id="controls">
+  <div><label class="label" for="count">Sessions: <output id="count-out"></output></label><input id="count" type="range" min="2" max="24" value="11"></div>
+  <fieldset><legend>Centre screen</legend><div class="choices">
+    <label><input type="radio" name="centre" value="auto" checked>Automatic</label>
+    <label><input type="radio" name="centre" value="planet">Planet</label>
+    <label><input type="radio" name="centre" value="board">Board</label>
+    <label><input type="radio" name="centre" value="both">Both</label>
+  </div></fieldset>
+  <fieldset><legend>Finished sessions</legend><div class="choices">
+    <label><input type="radio" name="done" value="shared" checked>Share a screen</label>
+    <label><input type="radio" name="done" value="full">One screen each</label>
+  </div></fieldset>
+  <p id="tally" role="status"></p>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+const rad = d => d * Math.PI / 180;
+const LABEL = { waiting: 'WAITING', failed: 'FAILED', working: 'WORKING', done: 'DONE' };
+const ORDER = { waiting: 0, failed: 1, working: 2, done: 3 };
+
+// Invented sessions: title, state, task, repository, minutes, last line.
+const ALL = [
+  ['Fix session timeout', 'working', '#2041', 'web', 12, 'Running the session tests'],
+  ['Add CSV export', 'done', '#2038', 'web', 31, 'The report page now exports CSV.'],
+  ['Migrate billing webhooks', 'waiting', '#2050', 'api', 8, 'Do you want to make this edit to webhooks.ts?'],
+  ['Update README setup steps', 'done', '', 'docs', 24, 'Setup steps now match the new CLI.'],
+  ['Speed up task search', 'working', '#2047', 'api', 19, 'Adding an index on tasks.title'],
+  ['Trace memory leak in worker', 'failed', '#2033', 'worker', 42, 'API error: connection lost'],
+  ['Rename auth middleware', 'done', '#2029', 'api', 15, 'Renamed in 14 files. Tests pass.'],
+  ['Dark mode for settings', 'done', '#2052', 'web', 6, 'Settings now follow the system theme.'],
+  ['Check flaky login test', 'waiting', '#2044', 'web', 22, 'Run npm test -- login 50 times?'],
+  ['Remove old feature flags', 'done', '#2021', 'api', 28, 'Removed 9 flags that were always on.'],
+  ['Draft release notes', 'done', '', 'docs', 11, 'Draft is in docs/releases/4.2.md.'],
+  ['Validate address form', 'working', '#2055', 'web', 4, 'Editing address-form.ts'],
+  ['Retry failed uploads', 'working', '#2056', 'api', 9, 'Reading upload-queue.ts'],
+  ['Explain cache headers', 'done', '', 'web', 17, 'Assets are cached for one year.'],
+  ['Upgrade image library', 'failed', '#2031', 'worker', 37, 'Build failed: missing libvips'],
+  ['Split invoice service', 'working', '#2058', 'api', 26, 'Moving tax rules to their own file'],
+  ['Fix table overflow', 'done', '#2025', 'web', 13, 'The table scrolls inside its card.'],
+  ['Seed staging data', 'waiting', '#2059', 'api', 5, 'Which tenant should I seed?'],
+  ['Audit npm packages', 'working', '', 'web', 14, 'Checking 212 packages'],
+  ['Translate empty states', 'done', '#2019', 'web', 21, 'Added 18 strings.'],
+  ['Tidy log messages', 'done', '#2016', 'worker', 29, 'Log lines now share one format.'],
+  ['Profile slow dashboard', 'working', '#2060', 'web', 7, 'Recording a trace'],
+  ['Test backup restore', 'working', '#2061', 'worker', 16, 'Restoring into a scratch database'],
+  ['Sort imports', 'done', '', 'api', 10, 'Sorted imports in 63 files.'],
+].map(([title, state, task, repo, minutes, last], id) => ({ id, title, state, task, repo, minutes, last }));
+const PLANETS = [['#2050 Migrate billing webhooks', '#4f7fc4', '#1d3157'], ['#2047 Speed up task search', '#c98a5b', '#4a2b1d'], ['#2041 Fix session timeout', '#6fae95', '#1e4038']];
+
+const state = { count: 11, centre: 'auto', done: 'shared', pinned: null, planet: 0 };
+const shown = () => state.centre === 'auto' ? (state.count > 6 ? 'board' : 'planet') : state.centre;
+
+// Who gets a screen. Past six, finished sessions share whatever the others leave free.
+function assign() {
+  const sorted = ALL.slice(0, state.count).sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.minutes - b.minutes);
+  const first = [...sorted].sort((a, b) => (b.id === state.pinned) - (a.id === state.pinned));
+  if (state.count <= 6 || state.done === 'full') return { sorted, screens: first.slice(0, 6).map(s => [s]) };
+  const alone = first.filter(s => s.state !== 'done' || s.id === state.pinned).slice(0, 6);
+  const rest = first.filter(s => s.state === 'done' && s.id !== state.pinned);
+  const screens = alone.map(s => [s]);
+  for (let free = 6 - alone.length; free > 0 && rest.length; free--) screens.push(rest.splice(0, Math.min(4, Math.ceil(rest.length / free))));
+  return { sorted, screens };
+}
+
+const where = s => [s.task || 'No task', s.repo, `${s.minutes}m`].join(' · ');
+const full = s => `<div class="full ${s.state} ${s.id === state.pinned ? 'brought' : ''}">
+  <header><h2 class="clip">${s.title}</h2>${LABEL[s.state]}<i class="dot"></i></header>
+  <div class="meta clip">${where(s)}</div>
+  <p class="clip">&gt; ${s.title}</p><p class="clip">Read(src/${s.repo}/index.ts)</p><p class="result clip">Read 214 lines</p>
+  <p class="clip last">${s.last}</p></div>`;
+const shared = group => `<div class="shared">${group.map(s => `<div class="done"><header><i class="dot"></i><span class="clip">${s.title}</span><small>${s.minutes}m</small></header><div class="last clip">${s.last}</div></div>`).join('')}</div>`;
+
+function planetView(hidden) {
+  const [name, light, dark] = PLANETS[state.planet];
+  return `<div class="planet"><svg viewBox="0 0 820 460" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs><radialGradient id="p" cx=".35" cy=".3" r=".8"><stop stop-color="${light}"/><stop offset="1" stop-color="${dark}"/></radialGradient></defs>
+    <ellipse cx="410" cy="240" rx="215" ry="58" fill="none" stroke="#50607f" stroke-width="2" transform="rotate(-14 410 240)"/>
+    <polygon points="410,110 492,136 540,206 532,290 474,352 388,364 312,322 282,246 304,162" fill="url(#p)"/>
+    <path d="M201 292a215 58 -14 0 0 417-104" fill="none" stroke="#a9b3c4" stroke-width="2"/>
+    <circle cx="470" cy="279" r="8" fill="#ffc46b"/></svg>
+    <div class="name clip">${name}</div>${hidden ? `<div class="more">+${hidden} more sessions</div>` : ''}</div>`;
+}
+function boardView(sorted, screenOf) {
+  const counts = Object.keys(ORDER).map(k => [k, sorted.filter(s => s.state === k).length]).filter(([, n]) => n);
+  return `<div class="board"><header><b>${sorted.length} sessions</b>${counts.map(([k, n]) => `<span class="${k}">${n} ${k}</span>`).join('')}</header>
+    <div class="rows ${sorted.length > 14 ? 'two' : ''}" style="--n: ${Math.min(14, sorted.length)}; --h: ${Math.min(38, Math.floor(392 / Math.min(14, sorted.length)))}px">${sorted.map(s => `<button type="button" class="row ${s.state} ${s.id === state.pinned ? 'pinned' : ''}" data-id="${s.id}" title="${s.title}">
+      <i class="dot"></i><span class="name clip">${s.title}</span><span class="task">${s.task}</span><span class="time">${s.minutes}m</span><span class="where">${screenOf.has(s.id) ? `MFD ${screenOf.get(s.id)}` : ''}</span></button>`).join('')}</div></div>`;
+}
+
+// The console's real proportions: a 0.82 m centre screen and 25 degree facets, 1.32 m away.
+const R = 1320, HALF = Math.asin(410 / R), FACET = rad(25);
+const PLACES = [-1, 1, -2, 2, -3, 3];
+function facet(az, width, distance) {
+  const el = document.createElement('section');
+  el.className = 'facet';
+  el.style.setProperty('--w', `${width}px`);
+  el.style.transform = `rotateY(${-az}rad) translate3d(0, 140px, ${-distance}px)`;
+  el.innerHTML = '<div class="housing"></div><div class="glass"></div><div class="strip"></div><div class="dash"></div>';
+  $('world').append(el);
+  return { glass: el.children[1], strip: el.children[2] };
+}
+const centre = facet(0, 820, R * Math.cos(HALF));
+const mfds = PLACES.map(n => facet(Math.sign(n) * (HALF + (Math.abs(n) - .5) * FACET), 2 * R * Math.sin(FACET / 2) + 1, R * Math.cos(FACET / 2)));
+centre.strip.innerHTML = `<strong></strong><button type="button" class="key" data-step="-1" aria-label="Previous planet">◀</button><button type="button" class="key" disabled>FLY</button><button type="button" class="key" data-step="1" aria-label="Next planet">▶</button><button type="button" class="key" id="board-key">BOARD</button>`;
+
+function render() {
+  const { sorted, screens } = assign();
+  const screenOf = new Map(screens.flatMap((group, i) => group.map(s => [s.id, i + 1])));
+  const mode = shown(), hidden = sorted.length - screenOf.size;
+  centre.glass.innerHTML = `<div class="centre ${mode}">${mode !== 'board' ? planetView(mode === 'planet' ? hidden : 0) : ''}${mode !== 'planet' ? boardView(sorted, screenOf) : ''}</div>`;
+  centre.strip.firstChild.textContent = mode === 'planet' ? 'TRACK' : 'SESSIONS';
+  $('board-key').setAttribute('aria-pressed', mode !== 'planet');
+  mfds.forEach(({ glass, strip }, i) => {
+    const group = screens[i];
+    glass.innerHTML = !group ? '<div class="off">No session</div>' : group.length > 1 ? shared(group) : full(group[0]);
+    strip.innerHTML = `<strong>MFD ${i + 1}</strong><span class="lamp ${group?.[0].state ?? ''}">${group ? LABEL[group[0].state] : 'IDLE'}</span>`;
+  });
+  $('count-out').textContent = state.count;
+  $('tally').textContent = hidden ? `${screenOf.size} on the six screens, ${hidden} ${mode === 'planet' ? 'only counted' : 'on the board only'}` : `All ${sorted.length} on the six screens`;
+  for (const name of ['centre', 'done']) document.querySelector(`[name=${name}][value=${state[name]}]`).checked = true;
+}
+
+// Look round from the seat, with the room's own field of view and limits.
+const look = { yaw: 0, pitch: -4 };
+const stars = Array.from({ length: 260 }, (_, i) => [Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1 * 260 - 130, Math.abs(Math.sin(i * 78.233) * 12543.123) % 1 * 75 - 5, i % 9 ? .9 : 1.5]);
+function aim() {
+  const box = $('view').getBoundingClientRect(), P = box.height / 2 / Math.tan(rad(33));
+  $('view').style.perspective = `${P}px`;
+  $('world').style.transform = `translateZ(${P}px) rotateX(${look.pitch}deg) rotateY(${look.yaw}deg)`;
+  $('ahead').hidden = Math.abs(look.yaw) < 4;
+  const sky = $('sky'), dpr = devicePixelRatio || 1, g = sky.getContext('2d');
+  sky.width = box.width * dpr; sky.height = box.height * dpr; g.scale(dpr, dpr);
+  const project = (az, el) => {
+    const a = rad(az - look.yaw), e = rad(el), p = rad(look.pitch);
+    const x = Math.sin(a) * Math.cos(e), y = Math.sin(e), z = Math.cos(a) * Math.cos(e);
+    const depth = z * Math.cos(p) + y * Math.sin(p);
+    return depth > .05 ? [box.width / 2 + x / depth * P, box.height / 2 - (y * Math.cos(p) - z * Math.sin(p)) / depth * P] : null;
+  };
+  g.fillStyle = '#c9d4ea';
+  for (const [az, el, r] of stars) { const at = project(az, el); if (at) { g.beginPath(); g.arc(...at, r, 0, 7); g.fill(); } }
+  const line = (from, to, width, colour) => { const a = project(...from), b = project(...to); if (!a || !b) return; g.strokeStyle = colour; g.lineWidth = width; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); };
+  const ribs = [-100, -60, -20, 20, 60, 100];
+  ribs.forEach((az, i) => {
+    line([az, 0], [az * .92, 48], 26, '#1d3157');
+    if (ribs[i + 1]) line([az * .95, 27], [ribs[i + 1] * .95, 27], 12, '#26406d');
+  });
+}
+const turn = (dx, dy = 0) => {
+  look.yaw = Math.max(-77, Math.min(77, look.yaw + dx));
+  look.pitch = Math.max(-30, Math.min(25, look.pitch + dy));
+  aim();
+};
+let drag = null;
+$('view').addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; });
+addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
+  $('view').classList.add('dragging');
+  turn(-dx * .12, dy * .12);
+});
+let dragged = false;
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { dragged = drag?.moved > 6; drag = null; $('view').classList.remove('dragging'); });
+$('view').addEventListener('keydown', e => { if (e.key === 'ArrowLeft') turn(-6); if (e.key === 'ArrowRight') turn(6); });
+$('view').addEventListener('click', e => {
+  if (dragged) return;
+  const row = e.target.closest('.row'), step = e.target.closest('[data-step]');
+  if (row) state.pinned = state.pinned === +row.dataset.id ? null : +row.dataset.id;
+  else if (step) { state.planet = (state.planet + +step.dataset.step + PLANETS.length) % PLANETS.length; if (shown() === 'board') state.centre = 'planet'; }
+  else if (e.target.closest('#board-key')) state.centre = shown() === 'planet' ? 'board' : 'planet';
+  else if (e.target.closest('#ahead')) { look.yaw = 0; look.pitch = -4; aim(); return; }
+  else return;
+  render();
+  if (row) document.querySelector(`.row[data-id="${row.dataset.id}"]`)?.focus({ preventScroll: true });
+});
+$('controls').addEventListener('submit', e => e.preventDefault());
+$('controls').addEventListener('input', e => {
+  if (e.target.id === 'count') state.count = +e.target.value; else state[e.target.name] = e.target.value;
+  if (state.pinned >= state.count) state.pinned = null;
+  render();
+});
+new ResizeObserver(aim).observe($('view'));
+render();
+</script>
+</body>
+</html>
