@@ -133,6 +133,40 @@ main a, main button, main [data-ui] { pointer-events: auto; }
 .callout__actions button:disabled { opacity: 0.5; cursor: default; }
 .callout__actions button[hidden] { display: none; }
 
+/* The agent card: the session's title and mark, then one button for each state. */
+.callout--agent { width: 320px; }
+.callout--agent h3 { display: flex; align-items: center; gap: 8px; }
+.callout--agent .callout__hint { min-height: 3em; }
+.callout--agent .callout__actions { display: grid; grid-template-columns: 1fr 1fr; }
+.callout--agent button[aria-pressed="true"] { background: var(--raised); border-color: var(--state); color: var(--state); font-weight: 600; }
+.callout--agent .callout__meta[data-state] { color: var(--state); }
+[data-agent-state="working"], [data-state="working"] { --state: #79BFFF; }
+[data-agent-state="waiting"], [data-state="waiting"] { --state: #FFC46B; }
+[data-agent-state="done"], [data-state="done"] { --state: #B8F0D0; }
+[data-agent-state="failed"], [data-state="failed"] { --state: #FF8A8A; }
+
+/* The control room covers the screen and always keeps the console's 16:10 shape. */
+.chapter--room { height: 280svh; }
+.chapter--room .line { left: var(--margin); }
+.room {
+  --w: max(104vw, 166.4svh);
+  position: absolute; width: var(--w); aspect-ratio: 16 / 10;
+  bottom: calc(-2svh - (var(--w) * 0.625 - 104svh) * 0.25); /* On very wide screens, give up some floor to keep the windows. */
+  left: calc((100vw - var(--w)) * var(--aim, 0.5));
+  transform-origin: 50% 40%; opacity: 0; visibility: hidden; pointer-events: none !important;
+  transition: translate 500ms var(--ease-out);
+}
+.room img { width: 100%; height: 100%; }
+.room__launch {
+  position: absolute; left: 61.2%; top: 80.4%; width: 7%; height: 8.6%;
+  border: 0; padding: 0; background: none; cursor: pointer; pointer-events: none !important;
+}
+.room__launch::before { content: ''; position: absolute; inset: 9% 15% 28% 19%; transition: background-color 400ms ease; }
+.room.is-open .room__launch { pointer-events: auto !important; }
+.room__launch:hover::before { background: #FF8A5C40; }
+.room__launch:active::before, .room__launch.is-lit::before { background: #FF8A5CB3; transition-duration: 40ms; }
+.room__note { position: absolute; left: var(--margin); bottom: clamp(24px, 4svh, 40px); max-width: 24ch; opacity: 0; }
+
 .sync { position: absolute; top: auto; bottom: clamp(32px, 9svh, 96px); left: var(--margin); width: min(360px, calc(100% - 2 * var(--margin))); padding: 18px 20px; opacity: 1; }
 .sync__head { display: flex; justify-content: space-between; font-size: 15px; color: var(--soft); }
 .sync__head b { color: var(--ink); font-weight: 600; font-size: 17px; }
@@ -151,12 +185,16 @@ main a, main button, main [data-ui] { pointer-events: auto; }
   position: absolute; left: var(--margin); right: var(--margin); bottom: 24px;
   display: flex; flex-wrap: wrap; gap: 8px 28px; font-size: var(--step-body); color: var(--soft);
 }
+.hero__note a { color: var(--ink); text-decoration: underline 1px; text-underline-offset: 4px; }
+.hero__note a:hover { color: var(--ice); }
 .foot span { margin-left: auto; }
 .foot a { color: var(--ink); text-decoration: underline 2px transparent; text-underline-offset: 6px; transition: text-decoration-color 200ms ease, text-underline-offset 300ms var(--ease-out); }
 .foot a:hover { text-decoration-color: currentColor; text-underline-offset: 3px; }
 
 /* Without a sky the page still reads: each chapter collapses to its words. */
 .no-webgl .chapter { height: auto; }
+.no-webgl .chapter--room { height: 280svh; }
+.no-webgl .chapter--room .chapter__pin { position: sticky !important; height: 100svh !important; }
 .no-webgl .chapter__pin { position: relative; height: auto; min-height: 70svh; }
 
 @media (max-width: 759px) {
@@ -172,10 +210,18 @@ main a, main button, main [data-ui] { pointer-events: auto; }
   .hero .button { width: 100%; }
   .hint { display: none; }
   .callout { left: var(--margin); right: var(--margin); top: auto; bottom: 24px; width: auto; }
+  .callout--agent .callout__hint { min-height: 0; }
+  .chapter--room { height: 260svh; }
+  .room { --aim: 0.58; }
   .sync { bottom: 24px; }
   .chapter--map .line { top: 96px; font-size: 2.125rem; }
   .zen .button { width: 100%; }
   .foot span { margin-left: 0; }
+}
+
+/* On upright screens the panel fills the floor, so the launch note moves up into the window. */
+@media (max-aspect-ratio: 5/4) {
+  .room__note { top: 88px; bottom: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

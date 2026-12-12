@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orbit</title>
-  <meta name="description" content="Orbit is a local Mac app that turns your Redmine and ClickUp assignments into a low-poly solar system for your second screen. Finished work falls into the core.">
+  <meta name="description" content="Orbit turns your Redmine and ClickUp assignments into a low-poly solar system for your second screen, and flies your Claude Code sessions around the tasks they work on.">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0C1222">
   <link rel="icon" href="assets/favicon.ico" sizes="48x48">
@@ -17,7 +17,7 @@
   <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js" } }</script>
 </head>
 <body>
-  <canvas class="sky" data-sky role="img" aria-label="A live low-poly solar system. Blue planets circle a dark core on two rings, grey ones wait on a dashed outer ring. Scrolling flies through it; the pointer pulls the dust and orbits toward it like a small mass."></canvas>
+  <canvas class="sky" data-sky role="img" aria-label="A live low-poly solar system. Blue planets circle a dark core on two rings, grey ones wait on a dashed outer ring, and small craft circle the planets that agents work on. Scrolling flies through it; the pointer pulls the dust and orbits toward it like a small mass."></canvas>
   <div class="labels" data-labels aria-hidden="true"></div>
 
   <nav class="bar" aria-label="Main">
@@ -32,9 +32,9 @@
         <div class="hero">
           <img class="hero__logo" src="assets/orbit-lockup-horizontal-dark.svg" alt="Orbit" width="655" height="256">
           <h1 class="hero__title">Your tasks,<br> as planets</h1>
-          <p class="hero__lead">A Mac app that turns your Redmine and ClickUp assignments into a quiet solar system for your second screen.</p>
+          <p class="hero__lead">Redmine and ClickUp assignments circle on your second screen. Claude Code agents fly out to work on them.</p>
           <a class="button" href="https://github.com/AmmarJ23/Orbit/releases/latest" data-download>Download for Mac</a>
-          <p class="hero__note"><span data-version>Latest release</span>, universal DMG, unsigned. On first launch, right-click Orbit and choose Open.</p>
+          <p class="hero__note"><span data-version>Latest release</span>, unsigned: see the <a href="https://github.com/AmmarJ23/Orbit#install">first launch steps</a>. Also for <a href="https://github.com/AmmarJ23/Orbit/releases/latest" data-download-windows>Windows</a>.</p>
         </div>
         <p class="hint" aria-hidden="true"><span class="hint__pointer">Move your pointer through the dust.</span><span class="hint__touch">Touch the sky to pull it.</span> Scroll to fly in.</p>
       </div>
@@ -85,6 +85,34 @@
       </div>
     </section>
 
+    <section class="chapter chapter--right" data-stop aria-labelledby="c-agents">
+      <div class="chapter__pin">
+        <h2 class="line" id="c-agents">Agents fly<br> to the task</h2>
+        <aside class="callout callout--agent" data-card="Vega" data-agent data-ui aria-label="Agent session">
+          <h3><img src="assets/agent-mark.svg" alt="" width="20" height="20"><span data-task></span></h3>
+          <p class="callout__meta" data-meta></p>
+          <p class="callout__hint" data-hint aria-live="polite"></p>
+          <div class="callout__actions" role="group" aria-label="Show the planet when its agent is">
+            <button data-agent-state="working">Working</button>
+            <button data-agent-state="waiting">Waiting on you</button>
+            <button data-agent-state="done">Done</button>
+            <button data-agent-state="failed">Failed</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="chapter chapter--room" data-stop data-room aria-labelledby="c-room">
+      <div class="chapter__pin">
+        <h2 class="line" id="c-room">Take the<br> controls</h2>
+        <div class="room" data-ui>
+          <img src="assets/control-room.webp" srcset="assets/control-room-1600.webp 1600w, assets/control-room.webp 2400w" sizes="max(100vw, 160svh)" width="2400" height="1500" loading="lazy" decoding="async" alt="Orbit's control room: a cockpit with one screen per Claude Code session. One waits for permission to edit a file, one has failed its build, and the centre screen tracks the planet Lyra. A launch panel sits in front.">
+          <button class="room__launch" data-launch aria-label="Launch an agent"></button>
+        </div>
+        <p class="room__note" data-launch-note aria-live="polite">Press Launch on the panel to send an agent out.</p>
+      </div>
+    </section>
+
     <section class="chapter chapter--low" data-stop aria-labelledby="c-core">
       <div class="chapter__pin">
         <h2 class="line" id="c-core">Done falls<br> into the core</h2>
@@ -93,14 +121,15 @@
 
     <section class="chapter chapter--map" data-stop aria-labelledby="c-local">
       <div class="chapter__pin">
-        <h2 class="line" id="c-local">Nothing leaves<br> your Mac</h2>
+        <h2 class="line" id="c-local">No server<br> in between</h2>
         <aside class="sync" data-ui aria-label="Sync status">
           <p class="sync__head"><b>Sync</b> <span data-sync-clock>every 20 s</span></p>
           <dl>
             <div><dt>Redmine</dt><dd>GET only</dd></div>
             <div><dt>ClickUp</dt><dd>GET only</dd></div>
+            <div><dt>Claude Code</dt><dd>Your own install</dd></div>
             <div><dt>API keys</dt><dd>macOS Keychain</dd></div>
-            <div><dt>Tasks</dt><dd>orbit.sqlite, on this Mac</dd></div>
+            <div><dt>Tasks, sessions</dt><dd>SQLite, on this Mac</dd></div>
             <div><dt>Account</dt><dd>None needed</dd></div>
           </dl>
         </aside>
@@ -119,7 +148,7 @@
           <a href="https://github.com/AmmarJ23/Orbit">Source on GitHub</a>
           <a href="https://github.com/AmmarJ23/Orbit/releases">All releases</a>
           <a href="https://github.com/AmmarJ23">Made by Ammar</a>
-          <span>Not affiliated with Redmine or ClickUp.</span>
+          <span>Not affiliated with Anthropic, Redmine or ClickUp.</span>
         </footer>
       </div>
     </section>

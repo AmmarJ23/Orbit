@@ -1,5 +1,5 @@
 // The whole page is one sky. Scroll flies the camera from deep space through the waiting ring,
-// the ClickUp and Redmine orbits and the core, up to a map view, and settles in Zen. The pointer
+// the ClickUp and Redmine orbits, an agent at work, the control room and the core, up to a map view, and settles in Zen. The pointer
 // (or a finger) is a small mass: the field, the orbit lines and nearby planets dip toward it.
 // Look and numbers follow desktop/src/scene.js: rings at 4.2 / 7.1 / 9.5, the rock core, the disc.
 import * as THREE from 'three';
@@ -262,7 +262,7 @@ function reform(p) {
 }
 
 let ambientClock = 0;
-const featured = new Set(['Echo', 'Mira', 'Lyra']);
+const featured = new Set(['Echo', 'Mira', 'Lyra', 'Vega']);
 function ambient(dt, allowed) {
   ambientClock += dt;
   if (!allowed || ambientClock < 8) return;
@@ -274,6 +274,147 @@ function ambient(dt, allowed) {
   else if (active.length > 4) actions.complete(active[Math.floor(random() * active.length)]);
   else if (active.length) actions.deorbit(active[Math.floor(random() * active.length)]);
 }
+
+// ---- Agents --------------------------------------------------------------------------------
+// Each Claude Code session is a small craft in a close orbit around its task's planet, and its
+// state is something that happens to the planet. Shapes, colours and timing follow
+// desktop/src/agents.js: flux tube, polar aurora, ring trace, storm.
+const LIGHT = { working: 0x79bfff, waiting: 0xffc46b, done: 0xb8f0d0, failed: 0xff6b6b };
+const FLIGHT = 3.2;
+const UP = new THREE.Vector3(0, 1, 0);
+const smoother = t => t * t * t * (t * (6 * t - 15) + 10);
+function glowTexture(inner, outer) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d'), fade = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  fade.addColorStop(0, inner); fade.addColorStop(1, outer);
+  g.fillStyle = fade; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+const softLight = glowTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+const additive = (color, opacity = 0) => ({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending });
+const lightSprite = color => new THREE.Sprite(new THREE.SpriteMaterial({ map: softLight, ...additive(color) }));
+const hullGeometry = new THREE.ConeGeometry(0.05, 0.2, 5).rotateX(Math.PI / 2);
+const finGeometry = new THREE.BoxGeometry(0.17, 0.006, 0.06).translate(0, 0, -0.055);
+const hullMaterial = new THREE.MeshStandardMaterial({ color: 0xdcebff, flatShading: true, roughness: 0.6, metalness: 0.2 });
+const finMaterial = new THREE.MeshStandardMaterial({ color: 0x4898d9, flatShading: true, roughness: 0.6, metalness: 0.2 });
+const stormMaterial = new THREE.MeshBasicMaterial({ map: glowTexture('rgba(6,9,20,0.95)', 'rgba(6,9,20,0)'), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+const traceGeometry = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 65 }, (_, i) => new THREE.Vector3(Math.cos(i / 64 * Math.PI * 2), 0, Math.sin(i / 64 * Math.PI * 2))));
+const agents = [];
+function addAgent(p, state, from) {
+  const group = new THREE.Group();
+  const lamp = lightSprite(LIGHT[state]);
+  lamp.scale.setScalar(0.24);
+  lamp.position.z = -0.12;
+  group.add(new THREE.Mesh(hullGeometry, hullMaterial), new THREE.Mesh(finGeometry, finMaterial), lamp);
+  group.scale.setScalar(1.5);
+  const tube = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 24 }, () => new THREE.Vector3())), new THREE.LineBasicMaterial(additive(0x9de5f5)));
+  tube.frustumCulled = false;
+  const footprint = lightSprite(0x9de5f5);
+  const aurora = new THREE.Mesh(new THREE.TorusGeometry(1, 0.1, 6, 48).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffc46b, transparent: true, depthWrite: false, toneMapped: false })); // Not additive: up close, light on a pale planet burns out to white.
+  const auroraGlow = lightSprite(0xffc46b);
+  const trace = new THREE.Line(traceGeometry, new THREE.LineBasicMaterial(additive(0xb8f0d0)));
+  const storm = new THREE.Mesh(new THREE.CircleGeometry(1, 16).scale(1, 0.62, 1), stormMaterial.clone());
+  const flash = lightSprite(0xdfe8ff);
+  const agent = {
+    p, state, group, lamp, tube, footprint, aurora, auroraGlow, trace, storm, flash, from,
+    parts: [group, tube, footprint, aurora, auroraGlow, trace, storm, flash],
+    flight: from ? 0 : 1, angle: random() * Math.PI * 2, drift: 0, nextFlash: 1, flashAge: 9,
+    tilt: new THREE.Quaternion().setFromEuler(new THREE.Euler((random() - 0.5) * 0.7, 0, (random() - 0.5) * 0.7)),
+    level: Object.fromEntries(Object.keys(LIGHT).map(name => [name, name === state && !from ? 1 : 0])),
+  };
+  scene.add(...agent.parts);
+  agents.push(agent);
+  return agent;
+}
+function removeAgent(agent) {
+  scene.remove(...agent.parts);
+  for (const part of [agent.tube, agent.aurora, agent.storm]) part.geometry.dispose();
+  for (const part of [agent.lamp, ...agent.parts.slice(1)]) part.material.dispose();
+  agents.splice(agents.indexOf(agent), 1);
+}
+const spot = new THREE.Vector3(), ahead = new THREE.Vector3(), pole = new THREE.Vector3(), bend = new THREE.Vector3();
+const facing = new THREE.Matrix4();
+const face = (object, from, to) => { if (from.distanceToSquared(to) > 1e-8) object.quaternion.setFromRotationMatrix(facing.lookAt(to, from, UP)); };
+function stepAgents(dt, time) {
+  const snap = reduceMotion.matches;
+  for (const agent of [...agents]) {
+    const { p, state, level } = agent, centre = p.mesh.position;
+    // A craft stays with a planet under way; when the task leaves its orbit, the craft is done here.
+    const here = p.mesh.visible && p.state === 'active';
+    if (!here && agent.launched) { removeAgent(agent); continue; }
+    for (const part of agent.parts) part.visible = here;
+    if (!here) continue;
+    if (snap) agent.flight = 1;
+    const arrived = agent.flight >= 1;
+    for (const name in level) level[name] += ((arrived && name === state ? 1 : 0) - level[name]) * (snap ? 1 : 1 - Math.exp(-dt * 3));
+    agent.angle += dt * (state === 'working' ? 0.75 : state === 'done' ? 0.22 : 0);
+    if (agent.posed && state !== 'working') {
+      // Up close, a craft that holds still does it on the side you look at.
+      const side = Math.atan2(camera.position.z - centre.z, camera.position.x - centre.x) + 0.75;
+      const turn = Math.atan2(Math.sin(side - agent.angle), Math.cos(side - agent.angle));
+      agent.angle += turn * (snap ? 1 : 1 - Math.exp(-dt * 1.6));
+    }
+    agent.drift = state === 'failed' ? (snap ? 0.3 : Math.min(0.3, agent.drift + dt * 0.1)) : Math.max(0, agent.drift - dt * 0.3);
+    const r = p.size + 0.24 + agent.drift;
+    const onOrbit = (angle, out) => out.set(Math.cos(angle) * r, agent.drift * 0.4, Math.sin(angle) * r).applyQuaternion(agent.tilt).add(centre);
+    onOrbit(agent.angle, spot);
+    if (!arrived) {
+      agent.flight = Math.min(1, agent.flight + dt / FLIGHT);
+      ahead.lerpVectors(agent.from, spot, smoother(agent.flight)).addScaledVector(UP, Math.sin(agent.flight * Math.PI) * 0.6);
+      face(agent.group, agent.group.position, ahead);
+      agent.group.position.copy(ahead);
+    } else {
+      agent.group.position.copy(spot);
+      if (state === 'failed' && !snap) agent.group.rotateZ(dt * 0.6);
+      else face(agent.group, spot, onOrbit(agent.angle + 0.05, ahead));
+    }
+    agent.lamp.material.color.set(state === 'failed' ? 0x8a96ad : LIGHT[state]);
+    agent.lamp.material.opacity = state === 'waiting' ? 0.72 + 0.28 * Math.sin(time * 2.2) : state === 'failed' ? 0.5 : 0.95;
+
+    const slow = 0.5 + 0.5 * Math.sin(time * 1.1), pulse = 0.5 + 0.5 * Math.sin(time * 1.6);
+    pole.copy(centre).addScaledVector(UP, p.size);
+    agent.tube.material.opacity = (0.55 + 0.2 * pulse) * level.working;
+    agent.footprint.material.opacity = (0.5 + 0.25 * pulse) * level.working;
+    agent.footprint.position.copy(pole);
+    agent.footprint.scale.setScalar(p.size * 0.9);
+    if (level.working > 0.01) {
+      const a = agent.group.position, line = agent.tube.geometry.attributes.position;
+      bend.copy(a).lerp(pole, 0.5).addScaledVector(UP, p.size * 0.9);
+      for (let i = 0; i < line.count; i++) {
+        const t = i / (line.count - 1), u = 1 - t;
+        line.setXYZ(i, u * u * a.x + 2 * u * t * bend.x + t * t * pole.x, u * u * a.y + 2 * u * t * bend.y + t * t * pole.y, u * u * a.z + 2 * u * t * bend.z + t * t * pole.z);
+      }
+      line.needsUpdate = true;
+    }
+    agent.aurora.position.copy(centre).addScaledVector(UP, p.size * 0.85);
+    agent.aurora.scale.setScalar(p.size * (0.6 + 0.08 * slow));
+    agent.aurora.material.opacity = (0.65 + 0.3 * slow) * level.waiting;
+    agent.auroraGlow.position.copy(centre).addScaledVector(UP, p.size * 1.05);
+    agent.auroraGlow.scale.setScalar(p.size * (2.6 + 0.6 * slow));
+    agent.auroraGlow.material.opacity = (0.22 + 0.2 * slow) * level.waiting;
+    agent.trace.position.copy(centre);
+    agent.trace.quaternion.copy(agent.tilt);
+    agent.trace.scale.setScalar(p.size + 0.24);
+    agent.trace.material.opacity = 0.7 * level.done;
+    // The storm keeps to the side you look at, a little above the middle.
+    ahead.copy(camera.position).sub(centre).normalize().addScaledVector(UP, 0.35).normalize();
+    agent.storm.position.copy(centre).addScaledVector(ahead, p.size * 1.02);
+    face(agent.storm, centre, agent.storm.position);
+    agent.storm.scale.setScalar(p.size * 0.5);
+    agent.storm.material.opacity = level.failed;
+    agent.flash.position.copy(agent.storm.position);
+    agent.flash.scale.setScalar(p.size * 0.9);
+    agent.nextFlash -= dt;
+    agent.flashAge += dt;
+    if (agent.nextFlash <= 0) { agent.flashAge = 0; agent.nextFlash = 2.5 + random() * 4; }
+    agent.flash.material.opacity = snap || agent.flashAge > 0.25 ? 0 : (1 - agent.flashAge / 0.25) * level.failed;
+  }
+}
+const vegaAgent = addAgent(planets.get('Vega'), 'working');
+vegaAgent.posed = true;
+addAgent(planets.get('Atlas'), 'working');
+addAgent(planets.get('Nova'), 'done');
 
 const dummy = new THREE.Object3D();
 function step(dt, time) {
@@ -310,6 +451,7 @@ function step(dt, time) {
     p.mesh.position.set(x + dx * 0.25, Math.sin(p.angle * 2) * 0.08 - falloff * 0.7, z + dz * 0.25);
     p.mesh.rotation.y += p.spin * dt;
   }
+  stepAgents(dt, time);
   for (const d of [...debris]) {
     d.t = Math.min(1, d.t + dt / d.duration);
     const r = d.from + (CORE * 0.9 - d.from) * (1 - Math.pow(1 - d.t, 2.2));
@@ -360,7 +502,7 @@ function step(dt, time) {
 // ---- Camera stops --------------------------------------------------------------------------
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const narrow = () => camera.aspect < 0.9;
-function follow(name, out, up, side, ahead) {
+function follow(name, out, up, side, ahead, drop = 0) {
   return () => {
     const p = planets.get(name);
     const P = p.mesh.position.clone();
@@ -369,7 +511,7 @@ function follow(name, out, up, side, ahead) {
     const pull = narrow() ? 1.45 : 1;
     return {
       pos: P.clone().addScaledVector(u, out * pull).addScaledVector(t, side * pull).add(V(0, up * pull, 0)),
-      target: P.clone().addScaledVector(t, ahead).addScaledVector(u, -1.2),
+      target: P.clone().addScaledVector(t, narrow() && drop ? -0.1 : ahead).addScaledVector(u, narrow() && drop ? 0 : -1.2).add(V(0, drop, 0)),
     };
   };
 }
@@ -422,6 +564,9 @@ const stops = [
   follow('Echo', 5.2, 2.2, -3.4, 0.6),
   follow('Mira', 4.6, 2.0, -3.2, 0.5),
   follow('Lyra', 4.4, 2.0, -3.0, 0.4),
+  follow('Vega', 3.3, 1.5, -2.2, 1.15, -0.75),
+  // From the seat: the core sits in the room's centre window, above the console.
+  () => ({ pos: V(0, 5.4, 17.5), target: V(0, 0, 0), shift: innerHeight * (narrow() ? 0.27 : 0.26) }),
   () => ({ pos: narrow() ? V(1.4, 4.8, 10.5) : V(2.8, 2.6, 8.2), target: V(0, -1.3, 0) }),
   () => ({ pos: MAP_DIR.clone().multiplyScalar(mapFit.distance), target: V(0, 0, 0), shift: mapFit.shift, shiftX: mapFit.shiftX }),
   time => {
@@ -440,6 +585,8 @@ function shot(s, time) {
 
 // ---- Scroll, pointer, page wiring ----------------------------------------------------------
 const chapters = [...document.querySelectorAll('[data-stop]')];
+const CORE_STOP = chapters.findIndex(el => el.classList.contains('chapter--low'));
+const ZEN_STOP = chapters.length - 1;
 let progress = 0;
 function measure() {
   const y = scrollY;
@@ -478,6 +625,7 @@ const cards = [...document.querySelectorAll('[data-card]')].map(el => {
   for (const [action, button] of Object.entries(buttons)) button.addEventListener('click', () => actions[action](p));
   const render = () => {
     title.textContent = p.task;
+    if (el.matches('[data-agent]')) return; // This card is about the session; see setAgent.
     meta.textContent = `${p.name} · ${p.source} · ${statusText(p)}`;
     meta.dataset.state = p.state;
     if (buttons.enter) buttons.enter.hidden = !(p.state === 'waiting' || p.state === 'entering');
@@ -486,7 +634,45 @@ const cards = [...document.querySelectorAll('[data-card]')].map(el => {
   };
   p.listeners.add(render);
   render();
-  return { el, p, chapter };
+  return { el, p, chapter, line: chapters[chapter].querySelector('.line') };
+});
+
+// The agent card switches the session on Vega between its four states.
+const agentCard = document.querySelector('[data-agent]');
+const agentText = {
+  working: ['Working', 'A flux tube ties the craft to the planet’s pole.'],
+  waiting: ['Waiting on you', 'An aurora burns at the pole until you answer.'],
+  done: ['Done', 'The craft leaves a ring that fades.'],
+  failed: ['Failed', 'A storm opens and the craft drifts off its orbit.'],
+};
+function setAgent(state) {
+  vegaAgent.state = state;
+  const meta = agentCard.querySelector('[data-meta]');
+  meta.textContent = `Claude Code · ${agentText[state][0]}`;
+  meta.dataset.state = state;
+  agentCard.querySelector('[data-hint]').textContent = agentText[state][1];
+  for (const button of agentCard.querySelectorAll('[data-agent-state]')) button.setAttribute('aria-pressed', button.dataset.agentState === state);
+}
+agentCard.addEventListener('click', event => {
+  const button = event.target.closest('[data-agent-state]');
+  if (button) setAgent(button.dataset.agentState);
+});
+
+// The control room's Launch button sends a craft out of the room to a planet you can see.
+const launchButton = document.querySelector('[data-launch]');
+const launchNote = document.querySelector('[data-launch-note]');
+launchButton.addEventListener('click', () => {
+  const inWindow = p => { spot.copy(p.mesh.position).project(camera); return Math.abs(spot.x) < 0.85 && spot.z < 1; };
+  const crewed = p => agents.filter(agent => agent.p === p).length;
+  const under = [...planets.values()].filter(p => p.state === 'active');
+  const [p] = under.sort((a, b) => crewed(a) - crewed(b) || inWindow(b) - inWindow(a) || b.mesh.position.z - a.mesh.position.z);
+  const launched = agents.filter(agent => agent.launched);
+  if (launched.length >= 8) removeAgent(launched[0]);
+  const from = camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(3)).addScaledVector(UP, -0.4);
+  addAgent(p, 'working', from).launched = true;
+  launchNote.textContent = `Agent on its way to ${p.name}: ${p.task}.`;
+  launchButton.classList.add('is-lit');
+  setTimeout(() => launchButton.classList.remove('is-lit'), 260);
 });
 
 const projected = new THREE.Vector3();
@@ -503,15 +689,19 @@ function place(time) {
     const offset = p.size * 900 / distance / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / (1000 / h) * 0.5 + 10;
     p.label.style.transform = `translate(${(projected.x * 0.5 + 0.5) * w + offset}px, ${(-projected.y * 0.5 + 0.5) * h - 16}px)`;
   }
-  for (const { el, p, chapter } of cards) {
+  for (const { el, p, chapter, line } of cards) {
     const near = 1 - Math.min(1, Math.abs(progress - chapter - 0.35) / 0.55);
     const on = near > 0.05;
     el.style.opacity = Math.min(1, near * 2.2);
     el.inert = !on;
     if (!on || w < 760) { el.style.removeProperty('transform'); continue; }
+    if (el === agentCard) p.label.style.opacity = 0; // The card would cover half of it.
     projected.copy(p.mesh.position).project(camera);
-    const x = Math.min(w - el.offsetWidth - 24, Math.max(24, (projected.x * 0.5 + 0.5) * w + 70));
-    const y = Math.min(h - el.offsetHeight - 24, Math.max(96, (-projected.y * 0.5 + 0.5) * h - el.offsetHeight / 2));
+    // The agent card stands clear of its planet, because the state shows on the surface.
+    const gap = el === agentCard ? 24 + 1.1 * p.size / camera.position.distanceTo(p.mesh.position) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * h / 2 : 70;
+    const x = Math.min(w - el.offsetWidth - 24, Math.max(24, (projected.x * 0.5 + 0.5) * w + gap));
+    const y = Math.min(line.offsetTop - el.offsetHeight - 20, // Clear of the headline.
+      Math.max(96, (-projected.y * 0.5 + 0.5) * h - el.offsetHeight / 2));
     el.style.transform = `translate(${x}px, ${y}px)`;
   }
 }
@@ -528,12 +718,12 @@ function frame(dt) {
   }
   const s = measure();
   // Arriving at the core starts a fall, so the chapter shows what it says.
-  if (s > 3.6 && s < 4.6 && !triggeredCore) {
+  if (s > CORE_STOP - 0.4 && s < CORE_STOP + 0.6 && !triggeredCore) {
     triggeredCore = true;
     const candidates = [...planets.values()].filter(p => p.state === 'active' && p.source === 'Redmine' && !featured.has(p.name));
     if (candidates.length) actions.complete(candidates[0]);
   }
-  if (s < 3 || s > 5) triggeredCore = false;
+  if (s < CORE_STOP - 1 || s > CORE_STOP + 1) triggeredCore = false;
   const goal = shot(s, time);
   const k = reduceMotion.matches ? 1 : 1 - Math.exp(-dt * 3.2);
   view.pos.lerp(goal.pos, k);
@@ -548,7 +738,7 @@ function frame(dt) {
   well.z += (well.tz - well.z) * Math.min(1, dt * 6);
   well.strength += ((reduceMotion.matches ? 0 : well.target) - well.strength) * Math.min(1, dt * 2.5);
   step(reduceMotion.matches ? 0 : dt, time);
-  ambient(dt, s > 5.5 || s < 0.6);
+  ambient(dt, s > ZEN_STOP - 0.5 || s < 0.6);
   place(time);
   renderer.render(scene, camera);
 }
@@ -566,6 +756,7 @@ function update() {
   if (!shouldRun) running = false;
 }
 document.addEventListener('visibilitychange', update);
+setAgent('waiting');
 document.documentElement.classList.add('sky-live');
 frame(0);
 update();
