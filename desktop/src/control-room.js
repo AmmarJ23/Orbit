@@ -617,22 +617,15 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     room.updateMatrixWorld(true);
   }
 
-  // Free look from the seat: a direction in the room's own frame, eased.
-  const AHEAD = new THREE.Vector3(0, Math.sin(REST_PITCH), -Math.cos(REST_PITCH));
-  const REACH = { down: -0.91, back: 0.2 }; // How far down and behind the seat you can look.
-  const look = { now: AHEAD.clone(), to: AHEAD.clone(), zoom: 1, zoomTo: 1 };
-  // Which way is up on the window. Looking up or down, it leans to the back or the front of the
-  // room, so the lettering of the overhead panel and the consoles stays upright.
-  function upFor(direction, out) {
-    const lean = THREE.MathUtils.smoothstep(Math.abs(direction.y), 0.5, 0.8);
-    return out.set(0, 1 - lean, Math.sign(direction.y) * lean);
-  }
+  // Free look from the seat: yaw and pitch in the room's own frame, eased. The view never rolls.
+  const look = { yaw: 0, pitch: REST_PITCH, yawTo: 0, pitchTo: REST_PITCH, zoom: 1, zoomTo: 1 };
   const eyeWorld = new THREE.Vector3();
   const lookAt = new THREE.Vector3();
   const roomUp = new THREE.Vector3();
   function pose(delta) {
     const k = 1 - Math.exp(-delta * 8);
-    look.now.lerp(look.to, k).normalize();
+    look.yaw += (look.yawTo - look.yaw) * k;
+    look.pitch += (look.pitchTo - look.pitch) * k;
     if (look.zoom !== look.zoomTo) {
       look.zoom += (look.zoomTo - look.zoom) * k;
       if (Math.abs(look.zoomTo - look.zoom) < 0.002) look.zoom = look.zoomTo;
@@ -641,23 +634,16 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     }
     eyeWorld.copy(EYE).multiplyScalar(S);
     room.localToWorld(eyeWorld);
-    lookAt.copy(look.now).add(EYE).multiplyScalar(S);
+    lookAt.set(Math.sin(look.yaw) * Math.cos(look.pitch), Math.sin(look.pitch), -Math.cos(look.yaw) * Math.cos(look.pitch)).add(EYE).multiplyScalar(S);
     room.localToWorld(lookAt);
-    upFor(look.now, roomUp).applyQuaternion(room.quaternion);
+    roomUp.set(0, 1, 0).applyQuaternion(room.quaternion);
     camera.position.copy(eyeWorld);
     camera.up.copy(roomUp);
     camera.lookAt(lookAt);
   }
-  // Turns the view by angles along the window's right and up.
-  const across = new THREE.Vector3(), above = new THREE.Vector3();
-  function lookBy(right, up) {
-    const { to } = look;
-    across.crossVectors(to, upFor(to, above)).normalize();
-    above.crossVectors(across, to);
-    to.addScaledVector(across, right).addScaledVector(above, up).normalize();
-    to.y = Math.max(REACH.down, to.y);
-    to.z = Math.min(REACH.back, to.z);
-    to.normalize();
+  function lookBy(yaw, pitch) {
+    look.yawTo = THREE.MathUtils.clamp(look.yawTo + yaw, -1.75, 1.75);
+    look.pitchTo = THREE.MathUtils.clamp(look.pitchTo + pitch, -1.15, 1.53);
   }
   const drag = (dx, dy) => lookBy(-dx * 0.004 / look.zoom, dy * 0.003 / look.zoom);
   // Zoom narrows the view, so the room is drawn larger and not only enlarged. The view turns with it
@@ -672,7 +658,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     settle = DETAIL_WAIT;
     if (!pointer) return;
     const shift = at => Math.atan(at * before) - Math.atan(at * after);
-    lookBy(shift(pointer.x * camera.aspect), shift(pointer.y));
+    lookBy(shift(pointer.x * camera.aspect) / Math.max(0.3, Math.cos(look.pitchTo)), shift(pointer.y));
   }
   // Screen detail follows the zoom: as many canvas pixels as the window shows, up to three for each
   // drawing unit. It changes once the zoom stops, because each larger upload stalls WebKit.
@@ -1499,7 +1485,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     show(value) {
       if (value) {
         place();
-        look.now.copy(AHEAD); look.to.copy(AHEAD); look.zoom = look.zoomTo = 1;
+        look.yaw = look.yawTo = 0; look.pitch = look.pitchTo = REST_PITCH; look.zoom = look.zoomTo = 1;
         detail = detailRange[0]; settle = 0;
         override = picked = null; page = 0;
         roomControls.sync();
