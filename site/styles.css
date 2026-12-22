@@ -145,27 +145,37 @@ main a, main button, main [data-ui] { pointer-events: auto; }
 [data-agent-state="done"], [data-state="done"] { --state: #B8F0D0; }
 [data-agent-state="failed"], [data-state="failed"] { --state: #FF8A8A; }
 
-/* The control room covers the screen and always keeps the console's 16:10 shape. */
+/* The control room is part of the sky: this chapter holds what you press and what it says. */
+.still { z-index: 1; pointer-events: none; }
+.still[hidden] { display: none; }
+.in-room .labels { opacity: 0; }
 .chapter--room { height: 280svh; }
 .chapter--room .line { left: var(--margin); }
+main .room__stage { position: absolute; inset: 0; touch-action: pan-y; user-select: none; -webkit-user-select: none; pointer-events: none; }
+.in-room main .room__stage { pointer-events: auto; cursor: grab; }
+.room__say { position: absolute; left: var(--margin); bottom: clamp(24px, 4svh, 40px); max-width: 24ch; opacity: 0; text-shadow: 0 1px 12px var(--night); }
+.room__keys button, .room__say button {
+  min-height: 44px; padding: 0 16px;
+  border: 1px solid var(--border); border-radius: 8px; background: #151E32D9; color: var(--ink); /* taste-skill-ignore: app button (data-ui) */
+  font: inherit; font-size: 16px; cursor: pointer; transition: background-color 160ms ease;
+}
+.room__keys button:hover, .room__say button:hover { background: var(--raised); }
+.room__say button { margin-top: 12px; }
+/* The room has its own keys. These are for a keyboard, a screen reader, and small screens. */
+.room__keys { position: absolute; left: 50%; bottom: 24px; translate: -50% 0; display: flex; gap: 8px; visibility: hidden; opacity: 0; white-space: nowrap; }
+.in-room .room__keys { visibility: visible; }
+.in-room .room__keys:focus-within { opacity: 1; }
+
+/* The picture that stands in for the room. It covers the screen and keeps its 16:10 shape. */
 .room {
   --w: max(104vw, 166.4svh);
-  position: absolute; width: var(--w); aspect-ratio: 16 / 10;
+  display: none; position: absolute; width: var(--w); max-width: none; aspect-ratio: 16 / 10;
   bottom: calc(-2svh - (var(--w) * 0.625 - 104svh) * 0.25); /* On very wide screens, give up some floor to keep the windows. */
   left: calc((100vw - var(--w)) * var(--aim, 0.5));
-  transform-origin: 50% 40%; opacity: 0; visibility: hidden; pointer-events: none !important;
-  transition: translate 500ms var(--ease-out);
+  transform-origin: 50% 40%; opacity: 0;
 }
-.room img { width: 100%; height: 100%; }
-.room__launch {
-  position: absolute; left: 61.2%; top: 80.4%; width: 7%; height: 8.6%;
-  border: 0; padding: 0; background: none; cursor: pointer; pointer-events: none !important;
-}
-.room__launch::before { content: ''; position: absolute; inset: 9% 15% 28% 19%; transition: background-color 400ms ease; }
-.room.is-open .room__launch { pointer-events: auto !important; }
-.room__launch:hover::before { background: #FF8A5C40; }
-.room__launch:active::before, .room__launch.is-lit::before { background: #FF8A5CB3; transition-duration: 40ms; }
-.room__note { position: absolute; left: var(--margin); bottom: clamp(24px, 4svh, 40px); max-width: 24ch; opacity: 0; }
+.no-webgl .room, .room-picture .room { display: block; }
+.no-webgl .room__say, .room-picture .room__say { display: none; }
 
 .sync { position: absolute; top: auto; bottom: clamp(32px, 9svh, 96px); left: var(--margin); width: min(360px, calc(100% - 2 * var(--margin))); padding: 18px 20px; opacity: 1; }
 .sync__head { display: flex; justify-content: space-between; font-size: 15px; color: var(--soft); }
@@ -221,7 +231,10 @@ main a, main button, main [data-ui] { pointer-events: auto; }
 
 /* On upright screens the panel fills the floor, so the launch note moves up into the window. */
 @media (max-aspect-ratio: 5/4) {
-  .room__note { top: 88px; bottom: auto; }
+  .room__say { top: 88px; bottom: auto; }
+}
+@media (max-width: 759px) {
+  .in-room .room__keys { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
