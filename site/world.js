@@ -3,6 +3,7 @@
 // (or a finger) is a small mass: the field, the orbit lines and nearby planets dip toward it.
 // Look and numbers follow desktop/src/scene.js: rings at 4.2 / 7.1 / 9.5, the rock core, the disc.
 import * as THREE from 'three';
+import { sampleSession } from './sessions.js';
 
 const canvas = document.querySelector('[data-sky]');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -174,6 +175,7 @@ const ACTIVE_COLOR = { Redmine: new THREE.Color(0x79bfff), ClickUp: new THREE.Co
 const SPEED = { Redmine: 0.16, ClickUp: 0.085 };
 const labelLayer = document.querySelector('[data-labels]');
 const planets = new Map();
+let room = null; // The control room, once it has loaded; see room.js.
 const roster = [
   ['Lyra', 'Redmine', 'active', 0.3, 'Fix login redirect'],
   ['Vega', 'Redmine', 'active', 1.9, 'Rate-limit the export API'],
@@ -214,6 +216,7 @@ function changed(p) {
   p.label.lastChild.textContent = `${p.source} · ${statusText(p)}`;
   p.label.classList.toggle('label--waiting', p.state === 'waiting');
   for (const fn of p.listeners) fn(p);
+  room?.changed();
 }
 planets.forEach(changed);
 
@@ -301,7 +304,7 @@ const finMaterial = new THREE.MeshStandardMaterial({ color: 0x4898d9, flatShadin
 const stormMaterial = new THREE.MeshBasicMaterial({ map: glowTexture('rgba(6,9,20,0.95)', 'rgba(6,9,20,0)'), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 const traceGeometry = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 65 }, (_, i) => new THREE.Vector3(Math.cos(i / 64 * Math.PI * 2), 0, Math.sin(i / 64 * Math.PI * 2))));
 const agents = [];
-function addAgent(p, state, from) {
+function addAgent(p, state, session, from) {
   const group = new THREE.Group();
   const lamp = lightSprite(LIGHT[state]);
   lamp.scale.setScalar(0.24);
@@ -317,7 +320,7 @@ function addAgent(p, state, from) {
   const storm = new THREE.Mesh(new THREE.CircleGeometry(1, 16).scale(1, 0.62, 1), stormMaterial.clone());
   const flash = lightSprite(0xdfe8ff);
   const agent = {
-    p, state, group, lamp, tube, footprint, aurora, auroraGlow, trace, storm, flash, from,
+    p, state, session, group, lamp, tube, footprint, aurora, auroraGlow, trace, storm, flash, from,
     parts: [group, tube, footprint, aurora, auroraGlow, trace, storm, flash],
     flight: from ? 0 : 1, angle: random() * Math.PI * 2, drift: 0, nextFlash: 1, flashAge: 9,
     tilt: new THREE.Quaternion().setFromEuler(new THREE.Euler((random() - 0.5) * 0.7, 0, (random() - 0.5) * 0.7)),
@@ -325,6 +328,7 @@ function addAgent(p, state, from) {
   };
   scene.add(...agent.parts);
   agents.push(agent);
+  room?.changed();
   return agent;
 }
 function removeAgent(agent) {
@@ -332,6 +336,7 @@ function removeAgent(agent) {
   for (const part of [agent.tube, agent.aurora, agent.storm]) part.geometry.dispose();
   for (const part of [agent.lamp, ...agent.parts.slice(1)]) part.material.dispose();
   agents.splice(agents.indexOf(agent), 1);
+  room?.changed();
 }
 const spot = new THREE.Vector3(), ahead = new THREE.Vector3(), pole = new THREE.Vector3(), bend = new THREE.Vector3();
 const facing = new THREE.Matrix4();
@@ -339,7 +344,9 @@ const face = (object, from, to) => { if (from.distanceToSquared(to) > 1e-8) obje
 function stepAgents(dt, time) {
   const snap = reduceMotion.matches;
   for (const agent of [...agents]) {
-    const { p, state, level } = agent, centre = p.mesh.position;
+    const { p, state, level } = agent;
+    if (!p) { for (const part of agent.parts) part.visible = false; continue; } // Its task was taken away in the control room.
+    const centre = p.mesh.position;
     // A craft stays with a planet under way; when the task leaves its orbit, the craft is done here.
     const here = p.mesh.visible && p.state === 'active';
     if (!here && agent.launched) { removeAgent(agent); continue; }
@@ -411,10 +418,12 @@ function stepAgents(dt, time) {
     agent.flash.material.opacity = snap || agent.flashAge > 0.25 ? 0 : (1 - agent.flashAge / 0.25) * level.failed;
   }
 }
-const vegaAgent = addAgent(planets.get('Vega'), 'working');
-vegaAgent.posed = true;
-addAgent(planets.get('Atlas'), 'working');
-addAgent(planets.get('Nova'), 'done');
+const crew = (name, state, session) => addAgent(planets.get(name), state, sampleSession(planets.get(name), session));
+let vegaAgent = null;
+crew('Atlas', 'working', { minutes: 18, steps: 3 });
+crew('Nova', 'done', { minutes: 42, steps: 4 });
+crew('Elara', 'waiting', { minutes: 12, steps: 3 });
+crew('Orion', 'failed', { minutes: 26, steps: 2 });
 
 const dummy = new THREE.Object3D();
 function step(dt, time) {
@@ -646,7 +655,14 @@ const agentText = {
   failed: ['Failed', 'A storm opens and the craft drifts off its orbit.'],
 };
 function setAgent(state) {
+  // The control room can clear this session or give it another task. This card brings it back.
+  if (!agents.includes(vegaAgent)) {
+    vegaAgent = crew('Vega', state, { minutes: 7, steps: 3 });
+    vegaAgent.posed = true;
+  }
+  vegaAgent.p = planets.get('Vega');
   vegaAgent.state = state;
+  room?.changed();
   const meta = agentCard.querySelector('[data-meta]');
   meta.textContent = `Claude Code · ${agentText[state][0]}`;
   meta.dataset.state = state;
@@ -658,22 +674,87 @@ agentCard.addEventListener('click', event => {
   if (button) setAgent(button.dataset.agentState);
 });
 
-// The control room's Launch button sends a craft out of the room to a planet you can see.
-const launchButton = document.querySelector('[data-launch]');
-const launchNote = document.querySelector('[data-launch-note]');
-launchButton.addEventListener('click', () => {
-  const inWindow = p => { spot.copy(p.mesh.position).project(camera); return Math.abs(spot.x) < 0.85 && spot.z < 1; };
-  const crewed = p => agents.filter(agent => agent.p === p).length;
-  const under = [...planets.values()].filter(p => p.state === 'active');
-  const [p] = under.sort((a, b) => crewed(a) - crewed(b) || inWindow(b) - inWindow(a) || b.mesh.position.z - a.mesh.position.z);
-  const launched = agents.filter(agent => agent.launched);
-  if (launched.length >= 8) removeAgent(launched[0]);
-  const from = camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(3)).addScaledVector(UP, -0.4);
-  addAgent(p, 'working', from).launched = true;
-  launchNote.textContent = `Agent on its way to ${p.name}: ${p.task}.`;
-  launchButton.classList.add('is-lit');
-  setTimeout(() => launchButton.classList.remove('is-lit'), 260);
-});
+// ---- The control room ----------------------------------------------------------------------
+// The view leans in and dissolves into the room, like the app's Push-in. The page scrolls on as
+// usual; the room opens and closes at set places in its chapter.
+const roomChapter = document.querySelector('[data-room]');
+const roomNote = document.querySelector('[data-room-note]');
+const roomBack = document.querySelector('[data-room-back]');
+const still = document.querySelector('[data-still]');
+const ROOM_STOP = chapters.indexOf(roomChapter), AGENT_STOP = ROOM_STOP - 1;
+const roomHint = roomNote.textContent;
+let visiting = null; // A planet you flew to from the room.
+let roomLoad = null;
+let dissolving = null;
+const say = text => { roomNote.textContent = text; };
+const roomActions = {
+  launch(p, session) {
+    const launched = agents.filter(agent => agent.launched);
+    if (launched.length >= 8) removeAgent(launched[0]);
+    const from = room.camera.position.clone().add(room.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(3)).addScaledVector(UP, -0.4);
+    addAgent(p, 'working', session, from).launched = true;
+  },
+  remove: removeAgent,
+  assign(agent, p) {
+    agent.from = agent.p ? agent.group.position.clone() : room.camera.position.clone();
+    agent.flight = 0;
+    agent.p = p;
+    room.changed();
+  },
+  visit(name) {
+    visiting = planets.get(name);
+    say(`${visiting.name}: ${visiting.task}.`);
+    roomBack.hidden = false;
+  },
+};
+function endVisit() {
+  if (!visiting) return;
+  visiting = null;
+  roomBack.hidden = true;
+  say(roomHint);
+}
+roomBack.addEventListener('click', endVisit);
+addEventListener('keydown', event => { if (event.key === 'Escape') endVisit(); });
+for (const [name, run] of Object.entries({ launch: () => room.send(), previous: () => room.step(-1), next: () => room.step(1) })) {
+  document.querySelector(`[data-room-${name}]`).addEventListener('click', () => { if (room?.visible) run(); });
+}
+// Builds the room ahead of its chapter, and draws it once unseen so that opening it does not stall.
+function loadRoom() {
+  roomLoad = import('./room.js').then(({ createRoom }) => {
+    room = createRoom({ renderer, scene, stage: document.querySelector('[data-room-stage]'), glowTexture: softLight, grains: field, agents, planets, say, ...roomActions });
+    room.show(true);
+    room.draw(0, time); room.draw(0, time); // The planet screen's picture is drawn every other time.
+    room.show(false);
+  }).catch(error => {
+    console.warn('The control room did not start; the page shows a picture of it.', error);
+    room = null;
+    document.documentElement.classList.add('room-picture');
+  });
+}
+function openRoom(value) {
+  if (!reduceMotion.matches) {
+    // Hold the last frame over the new place while it fades.
+    if (value) renderer.render(scene, camera); else room.draw(0, time);
+    still.width = canvas.width; still.height = canvas.height;
+    still.getContext('2d').drawImage(canvas, 0, 0);
+    dissolving?.cancel();
+    still.hidden = false;
+    const fade = dissolving = still.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `scale(${value ? 1.16 : 1})` }], { duration: 320, easing: 'ease-out' });
+    fade.onfinish = () => { if (dissolving === fade) { still.hidden = true; dissolving = null; } };
+  }
+  room.show(value);
+  document.documentElement.classList.toggle('in-room', value);
+}
+function stepRoom(s) {
+  if (!roomLoad && s > 0.5) loadRoom();
+  const { offsetTop, offsetHeight } = roomChapter;
+  const f = (scrollY - offsetTop) / (offsetHeight - innerHeight);
+  const here = f > (room?.visible || visiting ? 0.16 : 0.2) && f < 0.97;
+  if (!here) { endVisit(); if (roomNote.textContent !== roomHint) say(roomHint); }
+  // The next look at the agent card starts with its session back on Vega.
+  if (s > AGENT_STOP - 0.6 && s < AGENT_STOP + 0.6 && (!agents.includes(vegaAgent) || vegaAgent.p?.name !== 'Vega')) setAgent('waiting');
+  if (room && room.visible !== (here && !visiting)) openRoom(!room.visible);
+}
 
 const projected = new THREE.Vector3();
 function place(time) {
@@ -724,22 +805,25 @@ function frame(dt) {
     if (candidates.length) actions.complete(candidates[0]);
   }
   if (s < CORE_STOP - 1 || s > CORE_STOP + 1) triggeredCore = false;
-  const goal = shot(s, time);
+  stepRoom(s);
+  const goal = visiting ? follow(visiting.name, 3.3, 1.5, -2.2, 0.4)() : shot(s, time);
   const k = reduceMotion.matches ? 1 : 1 - Math.exp(-dt * 3.2);
   view.pos.lerp(goal.pos, k);
   view.target.lerp(goal.target, k);
-  view.shift += (goal.shift - view.shift) * k;
-  view.shiftX += (goal.shiftX - view.shiftX) * k;
+  view.shift += ((goal.shift ?? 0) - view.shift) * k;
+  view.shiftX += ((goal.shiftX ?? 0) - view.shiftX) * k;
   if (Math.abs(view.shift) > 0.5 || Math.abs(view.shiftX) > 0.5) camera.setViewOffset(w, h, view.shiftX, view.shift, w, h);
   else camera.clearViewOffset();
   camera.position.copy(view.pos);
   camera.lookAt(view.target);
   well.x += (well.tx - well.x) * Math.min(1, dt * 6);
   well.z += (well.tz - well.z) * Math.min(1, dt * 6);
-  well.strength += ((reduceMotion.matches ? 0 : well.target) - well.strength) * Math.min(1, dt * 2.5);
+  well.strength += ((reduceMotion.matches || room?.visible ? 0 : well.target) - well.strength) * Math.min(1, dt * 2.5);
   step(reduceMotion.matches ? 0 : dt, time);
   ambient(dt, s > ZEN_STOP - 0.5 || s < 0.6);
+  room?.work(dt);
   place(time);
+  if (room?.visible) { room.draw(dt, time); return; }
   renderer.render(scene, camera);
 }
 function loop(now) {

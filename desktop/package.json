@@ -12,7 +12,8 @@
     "build:live": "node scripts/tauri.mjs --live build --bundles app",
     "tauri": "node scripts/tauri.mjs",
     "dev:web": "vite --host 127.0.0.1 --port 1420 --strictPort",
-    "build:web": "vite build"
+    "build:web": "vite build",
+    "build:site-room": "node scripts/build-site-room.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.4",

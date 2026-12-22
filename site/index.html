@@ -18,6 +18,7 @@
 </head>
 <body>
   <canvas class="sky" data-sky role="img" aria-label="A live low-poly solar system. Blue planets circle a dark core on two rings, grey ones wait on a dashed outer ring, and small craft circle the planets that agents work on. Scrolling flies through it; the pointer pulls the dust and orbits toward it like a small mass."></canvas>
+  <canvas class="sky still" data-still aria-hidden="true" hidden></canvas>
   <div class="labels" data-labels aria-hidden="true"></div>
 
   <nav class="bar" aria-label="Main">
@@ -106,11 +107,17 @@
     <section class="chapter chapter--room" data-stop data-room aria-labelledby="c-room">
       <div class="chapter__pin">
         <h2 class="line" id="c-room">Take the<br> controls</h2>
-        <div class="room" data-ui>
-          <img src="assets/control-room.webp" srcset="assets/control-room-1600.webp 1600w, assets/control-room.webp 2400w" sizes="max(100vw, 160svh)" width="2400" height="1500" loading="lazy" decoding="async" alt="Orbit's control room: a cockpit with one screen per Claude Code session. One waits for permission to edit a file, one has failed its build, and the centre screen tracks the planet Lyra. A launch panel sits in front.">
-          <button class="room__launch" data-launch aria-label="Launch an agent"></button>
+        <img class="room" src="assets/control-room.webp" srcset="assets/control-room-1600.webp 1600w, assets/control-room.webp 2400w" sizes="max(100vw, 160svh)" width="2400" height="1500" loading="lazy" decoding="async" alt="Orbit's control room: a cockpit with one screen per Claude Code session. One waits for permission to edit a file, one has failed its build, and the centre screen tracks the planet Lyra. A launch panel sits in front.">
+        <div class="room__stage" data-room-stage data-ui role="img" aria-label="Orbit's control room, live: a cockpit with one screen for each sample Claude Code session, a centre screen that tracks a planet, and a launch panel. The buttons after this do the main actions."></div>
+        <div class="room__keys" role="group" aria-label="Control room">
+          <button data-room-previous aria-label="Previous planet">◀</button>
+          <button data-room-launch>Launch an agent</button>
+          <button data-room-next aria-label="Next planet">▶</button>
         </div>
-        <p class="room__note" data-launch-note aria-live="polite">Press Launch on the panel to send an agent out.</p>
+        <div class="room__say">
+          <p data-room-note aria-live="polite">Drag to look around. The keys and screens work.</p>
+          <button data-room-back hidden>Back to the controls</button>
+        </div>
       </div>
     </section>
 

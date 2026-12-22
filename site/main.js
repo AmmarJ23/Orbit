@@ -19,23 +19,20 @@ function stage() {
     });
   });
 }
-// The control room opens the way the app's Push-in does: the words lead, then the room leans in
-// around you and stays until the chapter ends. Its windows are transparent, so the sky shows through.
+// The control room's words lead, then the room opens (world.js). Without WebGL, or if the room
+// cannot start, a picture of it leans in instead.
 const roomChapter = document.querySelector('[data-room]');
 const room = roomChapter.querySelector('.room');
 const roomLine = roomChapter.querySelector('.line');
-const roomNote = roomChapter.querySelector('.room__note');
+const roomSay = roomChapter.querySelector('.room__say');
 const ramp = (f, from, to) => Math.min(1, Math.max(0, (f - from) / (to - from)));
 function stageRoom() {
   const { top, height } = roomChapter.getBoundingClientRect();
   const f = -top / (height - innerHeight);
-  const inside = ramp(f, 0.2, 0.42) * ramp(f, 1.12, 0.94);
-  roomLine.style.opacity = ramp(f, -0.25, 0) * ramp(f, 0.3, 0.16);
-  room.style.opacity = inside;
-  room.style.visibility = inside ? 'visible' : 'hidden'; // Keeps Launch out of the tab order until you can see it.
+  roomLine.style.opacity = ramp(f, -0.25, 0) * ramp(f, 0.2, 0.12);
+  room.style.opacity = ramp(f, 0.2, 0.42) * ramp(f, 1.12, 0.94);
   room.style.scale = reduceMotion.matches ? 1 : 1 + 0.16 * (1 - ramp(f, 0.2, 0.5)) ** 2;
-  room.classList.toggle('is-open', inside > 0.6);
-  roomNote.style.opacity = ramp(f, 0.42, 0.52) * ramp(f, 1.05, 0.94);
+  roomSay.style.opacity = ramp(f, 0.22, 0.28) * ramp(f, 1, 0.95);
 }
 let queued = false;
 addEventListener('scroll', () => {
@@ -46,12 +43,6 @@ addEventListener('scroll', () => {
 addEventListener('resize', () => { stage(); stageRoom(); });
 stage();
 stageRoom();
-
-// Looking around from the seat: the room shifts a little against the sky outside.
-addEventListener('pointermove', event => {
-  if (event.pointerType !== 'mouse' || reduceMotion.matches) return;
-  room.style.translate = `${(0.5 - event.clientX / innerWidth) * 22}px ${(0.5 - event.clientY / innerHeight) * 12}px`;
-}, { passive: true });
 
 // The sync card counts down to the next poll, the way the app's worker does: every 20 seconds.
 const clock = document.querySelector('[data-sync-clock]');

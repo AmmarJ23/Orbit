@@ -16,6 +16,8 @@ npm run dev
 
 `npm run dev` opens the native app with Vite hot reload on `127.0.0.1:1420`. Live mode is the default. `npm run dev:demo` opens the isolated native demo; for browser-only animation testing run `VITE_ORBIT_DEMO=true npm run dev:web`. Run only one preview on the port at a time.
 
+The website shows this app's control room, built from `src/control-room.js`. After you change that file or a file it imports, run `npm run build:site-room` and commit `site/control-room.js`.
+
 Validation uses application builds and manual checks. The demo build retains its animation testing controls; the desktop automated test suite and its commands have been removed.
 
 ## Build and launch
