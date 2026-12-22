@@ -331,6 +331,13 @@ Corrected on 2026-12-04: the control room is a first-person room, not a list pan
   - The **Centre screen** setting: **Automatic** (the default), **Planet**, **Planet and sessions**, or **Sessions**. Automatic shows the planet up to 6 sessions, the planet beside the board up to 14, and the board alone past 14. **BOARD** changes the view until you leave the room.
   - The **Finished sessions** setting: **Share a screen** (the default) or **One screen each**. Past six sessions, finished sessions share the screens that the others leave free, at most four on each. Select a tile to choose it; the soft keys then act on it. When six sessions are not finished, finished ones are on the board only.
   - The display on the left console counts the sessions that no screen shows.
+- **Settings panels**, added on 2026-12-22: the controls on the overhead panel, the pedestal, and the side consoles are the settings. Before this, they were decoration. `desktop/src/room-settings.js` says which setting is where, and `desktop/src/room-controls.js` builds the hardware.
+  - Overhead: **SKY**, **CARDS**, **DISPLAY**, **PROBES**, **ROOM**, and **AGENTS**. The **ASK** and **FAIL** lamps show the real sessions.
+  - Pedestal: **LAUNCH** has the defaults for new sessions. **LEVERS** has the orbit speed and the craft for each planet.
+  - Left console: keys for settings that need typing or a confirmation. A key opens the Settings card at that setting. The **REDMINE**, **CLICKUP**, and **CLAUDE** keys light when the source is connected.
+  - Right console: **TRACKING** has the transcript detail, the VPN, and the times.
+  - Select a switch to change it. Select the right half of a knob for the next option, or the left half for the previous one. You can also drag a knob or a lever. A tag beside the pointer shows the name, the value, and what a click does.
+  - The controls use the inputs of the Settings card, so both always agree. A dash means that the setting does not apply now.
 - The **Control room lights** setting sets the colour of the ambient strips: amber (the default), blue, or off.
 - The Agents setting has two forms: **Control room** (the default) and **Glass panel**, a list at the station.
 - **Control room opening**, added on 2026-12-12 because the 2.2 s flight became annoying with daily use:

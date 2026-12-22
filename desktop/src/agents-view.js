@@ -305,6 +305,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
   }
 
   return {
+    get connected() { return connected; },
     render(snapshot) {
       tasks = snapshot.tasks;
       const preferences = snapshot.preferences;

@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { drawAgentMark, MARK_FACETS } from './agent-mark.js';
 import { radialFade, verticalFade } from './canvas-paint.js';
+import { createRoomControls } from './room-controls.js';
+import { PANELS, localSettings } from './room-settings.js';
 import { arrange, boardLayout, byUrgency, centreMode, listMode } from './session-board.js';
 
 const deg = THREE.MathUtils.degToRad;
@@ -98,7 +100,7 @@ function canvasTexture(width, height, draw, { repeat, detail = 1 } = {}) {
   return texture;
 }
 
-export function createControlRoom({ scene, camera, station, centre, glowTexture, targets, anchorOf, launcher, onAck, onAssign, onAttach, transcript }) {
+export function createControlRoom({ scene, camera, station, centre, glowTexture, targets, anchorOf, launcher, onAck, onAssign, onAttach, transcript, settings = localSettings() }) {
   const room = new THREE.Group();
   room.visible = false;
   scene.add(room);
@@ -197,285 +199,69 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     arcBox(a, 0.985, 0.785, 2 * 1.0 * Math.sin(deg(5)) + 0.02, 0.014, 0.014, led);
   }
 
-  // Overhead panel, airliner style: six switch groups, each with a row of lit push buttons, three
-  // toggles with their markings and a knob. The canvas face carries the stencilling; parts are
-  // placed by the same canvas coordinates, so labels and hardware line up. The AGENTS buttons show
-  // the real session states.
-  const overhead = new THREE.Group();
-  overhead.position.set(0, CEILING - 0.08, -0.05);
-  overhead.rotation.x = deg(8);
-  body.add(overhead);
-  box(1.06, 0.06, 0.74, 0, 0, 0, panel, overhead);
-  const FACE = { w: 1.02, d: 0.72, px: [1024, 720] };
-  const toPanel = (cx, cy, depth = 0) => new THREE.Vector3((cx / FACE.px[0] - 0.5) * FACE.w, -0.031 - depth, (0.5 - cy / FACE.px[1]) * FACE.d);
+  // The settings panels, airliner style: room-controls.js builds the hardware and room-settings.js
+  // says which setting is where. The overhead panel hangs in front of the seat and leans towards it,
+  // so its rear row stays in reach when you zoom in.
   const LAMP = { blue: '#79bfff', amber: '#ffc46b', green: '#9fe3bf', red: '#ff8a8a' };
-  const GROUPS = [
-    { name: 'POWER', buttons: [['BAT', 'ON', 'blue', 'steady'], ['GEN', 'FAULT', 'amber', 'off'], ['APU', 'AVAIL', 'green', 'steady']], toggles: ['BAT', 'GEN 1', 'GEN 2'], knob: 'BUS' },
-    { name: 'COMMS', buttons: [['VHF', '1', 'green', 'steady'], ['CALL', '', 'amber', 'blink'], ['SAT', 'LINK', 'blue', 'steady']], toggles: ['VHF 1', 'VHF 2', 'SAT'], knob: 'VOL' },
-    { name: 'AGENTS', buttons: [['RUN', '', 'blue', 'working'], ['ASK', '', 'amber', 'waiting'], ['FAIL', '', 'red', 'failed']], toggles: ['AUTO', 'LOG', 'HOOKS'], guard: 'STOP ALL' },
-    { name: 'SYNC', buttons: [['RED', 'MINE', 'green', 'steady'], ['CLICK', 'UP', 'green', 'steady'], ['SYNC', 'BUSY', 'blue', 'blink']], toggles: ['AUTO', 'VPN', 'PUSH'], knob: 'RATE' },
-    { name: 'TELEMETRY', buttons: [['TLM', '', 'green', 'steady'], ['REC', '', 'red', 'blink'], ['GPS', '', 'blue', 'steady']], toggles: ['TLM', 'REC', 'XPDR'], knob: 'MODE' },
-    { name: 'CANOPY', buttons: [['DE', 'FOG', 'amber', 'off'], ['DOME', '', 'green', 'steady'], ['SEAL', 'OK', 'green', 'steady']], toggles: ['DEFOG', 'DOME', 'STRIP'], knob: 'DIM' },
-  ];
-  const groupBox = index => ({ x: 36 + (index % 3) * 328, y: 36 + Math.floor(index / 3) * 336, w: 296, h: 312 });
-  const column = (g, i) => g.x + 58 + i * 90;
-  const ROW = { button: 70, toggle: 168, knob: 266 };
   const stencil = '#dfe4ec';
-  const faceTexture = canvasTexture(...FACE.px, (g, w, h) => {
-    verticalFade(g, 0, 0, w, h, '#2c333f', '#232934');
-    // Screws at the corners and between the groups.
-    const screw = (x, y) => {
-      g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#4a5363'; g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = '#1a1f28'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 4, y - 4); g.lineTo(x + 4, y + 4); g.stroke();
-    };
-    for (const x of [16, w / 2, w - 16]) for (const y of [16, h / 2, h - 16]) screw(x, y);
-    GROUPS.forEach((group, index) => {
-      const box = groupBox(index);
-      // Group frame with its name set into the top line.
-      g.strokeStyle = stencil; g.lineWidth = 3;
-      g.strokeRect(box.x, box.y, box.w, box.h);
-      g.font = `bold 24px ${FONT}`; g.textAlign = 'center';
-      const width = g.measureText(group.name).width + 20;
-      g.fillStyle = '#29303b'; g.fillRect(box.x + box.w / 2 - width / 2, box.y - 14, width, 28);
-      g.fillStyle = stencil; g.fillText(group.name, box.x + box.w / 2, box.y + 9);
-      // Toggle markings: ON above, the name below, a tick between.
-      group.toggles.forEach((name, i) => {
-        const x = column(box, i), y = box.y + ROW.toggle;
-        g.font = `13px ${FONT}`; g.fillStyle = '#aab3c2'; g.fillText('ON', x, y - 34);
-        g.font = `bold 15px ${FONT}`; g.fillStyle = stencil; g.fillText(name, x, y + 50);
-        g.strokeStyle = '#aab3c2'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 18, y - 28); g.lineTo(x + 18, y - 28); g.stroke();
-      });
-      const y = box.y + ROW.knob, x = column(box, 0);
-      if (group.knob) {
-        // Knob scale: ticks round the lower arc and the name beside it.
-        g.strokeStyle = '#aab3c2'; g.lineWidth = 2;
-        for (let t = 0; t <= 6; t++) {
-          const a = Math.PI * 0.8 + t / 6 * Math.PI * 1.4;
-          g.beginPath(); g.moveTo(x + Math.cos(a) * 28, y + Math.sin(a) * 28); g.lineTo(x + Math.cos(a) * 34, y + Math.sin(a) * 34); g.stroke();
-        }
-        g.font = `bold 15px ${FONT}`; g.fillStyle = stencil; g.textAlign = 'left'; g.fillText(group.knob, x + 46, y + 6);
-        // A small placard on the right.
-        g.strokeStyle = '#5b6576'; g.strokeRect(box.x + 170, y - 18, 108, 36);
-        g.font = `12px ${FONT}`; g.fillStyle = '#aab3c2'; g.fillText(index % 2 ? 'NORM  ALT' : 'AUTO  MAN', box.x + 180, y + 5);
-      } else {
-        // Guarded switch: hatched surround in yellow and black.
-        g.save(); g.beginPath(); g.rect(x - 38, y - 30, 76, 60); g.rect(x - 28, y - 22, 56, 44); g.clip('evenodd');
-        for (let i = -80; i < 80; i += 14) { g.fillStyle = (i / 14) % 2 ? '#e8c547' : '#1a1f28'; g.beginPath(); g.moveTo(x + i, y - 30); g.lineTo(x + i + 14, y - 30); g.lineTo(x + i - 46, y + 30); g.lineTo(x + i - 60, y + 30); g.fill(); }
-        g.restore();
-        g.font = `bold 16px ${FONT}`; g.fillStyle = '#ff8a8a'; g.textAlign = 'left'; g.fillText(group.guard, x + 50, y + 6);
-      }
-      g.textAlign = 'left';
-    });
-  }, { detail: 2 });
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(FACE.w, FACE.d), new THREE.MeshStandardMaterial({ map: faceTexture, roughness: 0.75, metalness: 0.25 }));
-  face.rotation.x = Math.PI / 2;
-  face.position.y = -0.031;
-  overhead.add(face);
-  // A raised rim round the face.
-  for (const [w, d, x, z] of [[1.06, 0.02, 0, 0.36], [1.06, 0.02, 0, -0.36], [0.02, 0.74, 0.52, 0], [0.02, 0.74, -0.52, 0]]) box(w, 0.016, d, x, -0.036, z, frame, overhead);
-  // Lit push buttons: a two-line legend that glows in its colour when on.
+  const leather = new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.95, metalness: 0.05 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x14181e, roughness: 0.9 });
+  const knobGeometry = new THREE.CylinderGeometry(0.019, 0.022, 0.018, 16);
+  // Lit push buttons: a legend that glows in its colour when on.
   const legendTexture = (top, bottom) => canvasTexture(128, 128, (g, w) => {
     g.fillStyle = '#06080c'; g.fillRect(0, 0, w, w);
     g.strokeStyle = '#2a303a'; g.lineWidth = 6; g.strokeRect(3, 3, w - 6, w - 6);
-    g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.font = `bold ${bottom ? 30 : 36}px ${FONT}`;
-    if (bottom) { g.fillText(top, w / 2, 56); g.fillText(bottom, w / 2, 96); } else g.fillText(top, w / 2, 76);
+    g.fillStyle = '#ffffff'; g.textAlign = 'center';
+    let size = bottom ? 30 : 36;
+    g.font = `bold ${size}px ${FONT}`;
+    const wide = Math.max(g.measureText(top).width, g.measureText(bottom).width);
+    if (wide > w - 20) { size *= (w - 20) / wide; g.font = `bold ${size}px ${FONT}`; }
+    if (bottom) { g.fillText(top, w / 2, 56); g.fillText(bottom, w / 2, 96); } else g.fillText(top, w / 2, 64 + size * 0.36);
   }, { detail: 2 });
   const buttons = [];
-  const collar = new THREE.CylinderGeometry(0.011, 0.013, 0.012, 12);
-  const bat = new THREE.CylinderGeometry(0.0032, 0.0052, 0.03, 8).translate(0, -0.015, 0);
-  const tip = new THREE.SphereGeometry(0.0058, 8, 6);
-  const knobGeometry = new THREE.CylinderGeometry(0.019, 0.022, 0.018, 16);
-  const guardMaterial = new THREE.MeshStandardMaterial({ color: 0xc8352b, roughness: 0.4, metalness: 0.1, transparent: true, opacity: 0.85 });
-  GROUPS.forEach((group, index) => {
-    const boxAt = groupBox(index);
-    group.buttons.forEach(([top, bottom, colour, mode], i) => {
-      const at = toPanel(column(boxAt, i), boxAt.y + ROW.button);
-      box(0.066, 0.014, 0.066, at.x, at.y - 0.007, at.z, frame, overhead);
-      const material = new THREE.MeshBasicMaterial({ map: legendTexture(top, bottom), color: LAMP[colour], toneMapped: false });
-      const cap = new THREE.Mesh(new THREE.PlaneGeometry(0.056, 0.056), material);
-      cap.rotation.x = Math.PI / 2;
-      cap.position.set(at.x, at.y - 0.0145, at.z);
-      overhead.add(cap);
-      buttons.push({ material, colour: new THREE.Color(LAMP[colour]), mode, phase: hash(`${index}:${i}`) % 100 / 16 });
-    });
-    group.toggles.forEach((name, i) => {
-      const at = toPanel(column(boxAt, i), boxAt.y + ROW.toggle);
-      const base = new THREE.Mesh(collar, bezel);
-      base.position.set(at.x, at.y - 0.006, at.z);
-      const lever = new THREE.Mesh(bat, rail);
-      lever.position.set(at.x, at.y - 0.012, at.z);
-      lever.rotation.x = hash(`${group.name}${name}`) % 3 ? 0.5 : -0.5;
-      const ball = new THREE.Mesh(tip, rail);
-      ball.position.y = -0.03;
-      lever.add(ball);
-      overhead.add(base, lever);
-    });
-    const at = toPanel(column(boxAt, 0), boxAt.y + ROW.knob);
-    if (group.knob) {
-      const knob = new THREE.Group();
-      knob.position.set(at.x, at.y - 0.009, at.z);
-      knob.rotation.y = (hash(group.name) % 5) * 0.5;
-      knob.add(new THREE.Mesh(knobGeometry, bezel));
-      const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.003, 0.018), white);
-      pointer.position.set(0, -0.009, 0.009);
-      knob.add(pointer);
-      overhead.add(knob);
-    } else {
-      // The guarded switch: a toggle under a red hinged cover.
-      const lever = new THREE.Mesh(bat, rail);
-      lever.position.set(at.x, at.y - 0.008, at.z);
-      const cover = box(0.05, 0.028, 0.05, at.x, at.y - 0.016, at.z, guardMaterial, overhead);
-      cover.rotation.x = 0.12;
-      overhead.add(lever);
-    }
+  const roomControls = createRoomControls({
+    settings, font: FONT, stencil, canvasTexture, legendTexture, lamps: LAMP, buttons,
+    materials: { frame, bezel, rail, rubber, white, led },
+    agentState: state => sessions.filter(session => session.state === state).length,
   });
+  const overhead = new THREE.Group();
+  overhead.position.set(0, CEILING - 0.15, -0.26);
+  overhead.rotation.x = deg(-10);
+  body.add(overhead);
+  box(1.34, 0.06, 0.84, 0, 0, 0, panel, overhead);
+  roomControls.build({
+    px: [1040, 640], width: 1.3, parent: overhead, position: new THREE.Vector3(0, -0.031, 0), tilt: Math.PI / 2,
+    groups: PANELS.overhead.map((group, i) => ({ ...group, x: 28 + (i % 3) * 334, y: 30 + Math.floor(i / 3) * 304, w: 316, h: 276, columns: 3, scale: 1 })),
+  });
+  // A raised rim round the face, and hangers up to the ceiling.
+  for (const [w, d, x, z] of [[1.34, 0.02, 0, 0.41], [1.34, 0.02, 0, -0.41], [0.02, 0.84, 0.66, 0], [0.02, 0.84, -0.66, 0]]) box(w, 0.016, d, x, -0.036, z, frame, overhead);
+  for (const x of [-0.5, 0.5]) box(0.05, 0.08, 0.05, x, CEILING - 0.04, 0, frame);
   // Two reading lights at the front corners of the panel.
   for (const side of [-1, 1]) {
     const lampHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.02, 14), frame);
-    lampHousing.position.set(side * 0.44, -0.04, -0.33);
+    lampHousing.position.set(side * 0.7, -0.02, -0.36);
     const lens = new THREE.Mesh(new THREE.CircleGeometry(0.024, 14), new THREE.MeshBasicMaterial({ color: 0xfff1d6, toneMapped: false }));
     lens.rotation.x = Math.PI / 2;
-    lens.position.set(side * 0.44, -0.0505, -0.33);
+    lens.position.set(side * 0.7, -0.0305, -0.36);
     overhead.add(lampHousing, lens);
   }
 
-  // Lower consoles, in the overhead panel's style: a canvas face with the stencilling, and hardware
-  // placed by the same canvas coordinates. A centre pedestal between the knees, and a console on
-  // each side of the seat.
-  const leather = new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.95, metalness: 0.05 });
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x14181e, roughness: 0.9 });
-  const keyTexture = label => canvasTexture(64, 64, (g, w) => {
-    g.fillStyle = '#2a303b'; g.fillRect(0, 0, w, w);
-    g.fillStyle = '#e6eaf0'; g.textAlign = 'center'; g.font = `bold ${label.length > 1 ? 18 : 30}px ${FONT}`;
-    g.fillText(label, w / 2, label.length > 1 ? 39 : 43);
-  }, { detail: 2 });
-  function frameGroup(g, x, y, w, h, name) {
-    g.strokeStyle = stencil; g.lineWidth = 3;
-    g.strokeRect(x, y, w, h);
-    if (!name) return;
-    g.font = `bold 22px ${FONT}`; g.textAlign = 'center';
-    const width = g.measureText(name).width + 18;
-    g.fillStyle = '#29303b'; g.fillRect(x + w / 2 - width / 2, y - 13, width, 26);
-    g.fillStyle = stencil; g.fillText(name, x + w / 2, y + 8);
-    g.textAlign = 'left';
-  }
-  // A horizontal face on top of a console. Returns a mapping from canvas pixels to room points.
-  function consoleFace({ w, d, px, centre, draw }) {
-    const texture = canvasTexture(px[0], px[1], (g, W, H) => {
-      verticalFade(g, 0, 0, W, H, '#2c333f', '#232934');
-      for (const x of [14, W - 14]) for (const y of [14, H - 14]) {
-        g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, y, 8, 0, Math.PI * 2); g.fill();
-        g.fillStyle = '#4a5363'; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
-      }
-      draw(g, W, H);
-    }, { detail: 2 });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: texture, roughness: 0.75, metalness: 0.25 }));
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.copy(centre);
-    body.add(mesh);
-    return (cx, cy, lift = 0) => new THREE.Vector3(centre.x + (cx / px[0] - 0.5) * w, centre.y + lift, centre.z + (cy / px[1] - 0.5) * d);
-  }
-  const litButton = (p, [top, bottom, colour, mode]) => {
-    box(0.05, 0.012, 0.05, p.x, p.y + 0.006, p.z, frame);
-    const material = new THREE.MeshBasicMaterial({ map: legendTexture(top, bottom), color: LAMP[colour], toneMapped: false });
-    const cap = new THREE.Mesh(new THREE.PlaneGeometry(0.042, 0.042), material);
-    cap.rotation.x = -Math.PI / 2;
-    cap.position.set(p.x, p.y + 0.0125, p.z);
-    body.add(cap);
-    buttons.push({ material, colour: new THREE.Color(LAMP[colour]), mode, phase: hash(`${top}${p.x}`) % 100 / 16 });
-  };
-  const upToggle = (p, tilt) => {
-    const base = new THREE.Mesh(collar, bezel);
-    base.position.set(p.x, p.y + 0.006, p.z);
-    const lever = new THREE.Mesh(bat, rail);
-    lever.position.set(p.x, p.y + 0.012, p.z);
-    lever.rotation.x = Math.PI + tilt;
-    const ball = new THREE.Mesh(tip, rail);
-    ball.position.y = -0.03;
-    lever.add(ball);
-    body.add(base, lever);
-  };
-  const upKnob = (p, turn, size = 1) => {
-    const knob = new THREE.Group();
-    knob.position.set(p.x, p.y + 0.009 * size, p.z);
-    knob.scale.setScalar(size);
-    knob.rotation.y = turn;
-    knob.add(new THREE.Mesh(knobGeometry, bezel));
-    const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.003, 0.018), white);
-    pointer.position.set(0, 0.009, -0.009);
-    knob.add(pointer);
-    body.add(knob);
-  };
-  const scale = (g, x, y, r, from, to, ticks, labels = []) => {
-    g.strokeStyle = '#aab3c2'; g.lineWidth = 2;
-    for (let t = 0; t <= ticks; t++) {
-      const a = from + t / ticks * (to - from);
-      g.beginPath(); g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); g.lineTo(x + Math.cos(a) * (r + 7), y + Math.sin(a) * (r + 7)); g.stroke();
-    }
-    g.font = `bold 13px ${FONT}`; g.fillStyle = stencil; g.textAlign = 'center';
-    labels.forEach((label, i) => {
-      const a = from + i / (labels.length - 1) * (to - from);
-      g.fillText(label, x + Math.cos(a) * (r + 26), y + Math.sin(a) * (r + 26) + 5);
-    });
-    g.textAlign = 'left';
-  };
-
-  // Centre pedestal: a wide, shallow console against the dash, laid out left to right: a mode dial
-  // with two toggles, two thrust levers in slotted tracks, and the systems buttons over a nameplate
-  // and scroll wheel. Carbon sides with chrome edges. Top of the canvas is the dash end.
+  // Lower consoles, in the overhead panel's style: a centre pedestal between the knees for the launch
+  // settings and the two levers, and a console on each side of the seat. Carbon sides with chrome
+  // edges. The top of each canvas is the dash end.
+  const FLAT = -Math.PI / 2;
   const PED = { w: 0.72, d: 0.4, px: [1040, 580], top: 0.5, z: -0.68 }; // Back corners clear the curved fascia.
   box(PED.w + 0.02, PED.top, PED.d + 0.02, 0, PED.top / 2, PED.z, dash);
   for (const x of [-1, 1]) box(0.012, 0.012, PED.d + 0.02, x * (PED.w / 2 + 0.01), PED.top, PED.z, rail);
   box(PED.w + 0.02, 0.012, 0.012, 0, PED.top, PED.z + PED.d / 2 + 0.01, rail);
   box(PED.w, 0.01, 0.006, 0, 0.03, PED.z + PED.d / 2 + 0.011, led);
-  const SLOT = { x: [470, 590], from: 120, to: 450 };
-  const ped = consoleFace({ ...PED, centre: new THREE.Vector3(0, PED.top + 0.001, PED.z), draw: (g, W, H) => {
-    frameGroup(g, 30, 40, 300, 500, 'MODE');
-    scale(g, 180, 210, 78, Math.PI * 0.8, Math.PI * 2.2, 8, ['SAFE', 'AUTO', 'MAN']);
-    g.font = `bold 15px ${FONT}`; g.fillStyle = stencil; g.textAlign = 'center';
-    g.fillText('PARK', 120, 500); g.fillText('BRAKE', 240, 500);
-    g.font = `12px ${FONT}`; g.fillStyle = '#aab3c2'; g.fillText('ON', 120, 400); g.fillText('ON', 240, 400);
-    frameGroup(g, 360, 40, 340, 500, 'THRUST');
-    for (const [i, x] of SLOT.x.entries()) {
-      g.fillStyle = '#0d1016'; g.fillRect(x - 14, SLOT.from, 28, SLOT.to - SLOT.from);
-      g.strokeStyle = '#596274'; g.lineWidth = 2; g.strokeRect(x - 14, SLOT.from, 28, SLOT.to - SLOT.from);
-      for (let t = 0; t <= 6; t++) { const y = SLOT.from + 12 + t * (SLOT.to - SLOT.from - 24) / 6; g.beginPath(); g.moveTo(x + 20, y); g.lineTo(x + (t % 3 ? 28 : 36), y); g.stroke(); }
-      g.font = `bold 18px ${FONT}`; g.fillStyle = stencil; g.textAlign = 'center'; g.fillText(String(i + 1), x, SLOT.to + 40);
-    }
-    g.font = `bold 14px ${FONT}`; g.fillStyle = '#aab3c2'; g.textAlign = 'left';
-    g.fillText('MAX', 380, SLOT.from + 14); g.fillText('IDLE', 380, SLOT.to - 4);
-    frameGroup(g, 730, 40, 280, 250, 'SYSTEMS');
-    frameGroup(g, 730, 320, 280, 220, null);
-    drawAgentMark(g, 752, 435, 38); g.font = `bold 30px ${FONT}`;
-    g.fillStyle = stencil; g.fillText('ORBIT', 798, 446);
-    g.font = `13px ${FONT}`; g.fillStyle = '#aab3c2'; g.textAlign = 'center'; g.fillText('SCROLL', 960, 520);
-    g.textAlign = 'left';
-  } });
-  upKnob(ped(180, 210), 0.7, 2);
-  upToggle(ped(120, 450), 0.45);
-  upToggle(ped(240, 450), -0.45);
-  for (const [i, x] of SLOT.x.entries()) {
-    // A thrust lever: a shaft from the slot and a grip across its top, tipped towards the seat.
-    const lever = new THREE.Group();
-    lever.position.copy(ped(x, i ? 300 : 250));
-    lever.rotation.x = 0.3;
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.11, 0.016), rail);
-    shaft.position.y = 0.055;
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.075, 12), rubber);
-    grip.rotation.z = Math.PI / 2;
-    grip.position.y = 0.115;
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0165, 0.0165, 0.008, 12), led);
-    cap.rotation.z = Math.PI / 2;
-    cap.position.set((i ? 1 : -1) * 0.04, 0.115, 0);
-    lever.add(shaft, grip, cap);
-    body.add(lever);
-  }
-  [['DOCK', '', 'green', 'steady'], ['HOLD', '', 'amber', 'off'], ['LNCH', 'ARM', 'blue', 'blink']].forEach((legend, i) => litButton(ped(785 + i * 85, 170), legend));
-  const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.02, 18), rubber);
-  wheel.rotation.z = Math.PI / 2;
-  wheel.position.copy(ped(960, 440, 0.012));
-  body.add(wheel);
+  roomControls.build({
+    px: PED.px, width: PED.w, parent: body, position: new THREE.Vector3(0, PED.top + 0.001, PED.z), tilt: FLAT,
+    groups: [
+      { ...PANELS.pedestal[0], x: 28, y: 34, w: 700, h: 516, columns: 4, scale: 1.7 },
+      { ...PANELS.pedestal[1], x: 752, y: 34, w: 260, h: 516, columns: 2, scale: 1.35 },
+    ],
+  });
 
   // Side consoles: a sloped front, a stencilled face, and an armrest pad at the seat end.
   const SIDE = { w: 0.21, d: 0.56, px: [300, 800], top: 0.65, z: -0.17 };
@@ -486,73 +272,30 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     box(0.19, 0.01, 0.21, side * 0.5, 0.702, 0.22, leather);
     box(0.006, 0.008, 0.8, side * 0.389, 0.03, -0.05, led);
   }
-  // Left: a status display, a keypad and two toggles.
-  const left = consoleFace({ ...SIDE, centre: new THREE.Vector3(-0.5, SIDE.top + 0.001, SIDE.z), draw: (g, W) => {
-    frameGroup(g, 22, 36, W - 44, 200, 'STATUS');
-    frameGroup(g, 22, 270, W - 44, 330, 'ENTRY');
-    frameGroup(g, 22, 636, W - 44, 140, 'LIGHTS');
-    g.font = `bold 14px ${FONT}`; g.fillStyle = stencil; g.textAlign = 'center';
-    g.fillText('NAV', 100, 752); g.fillText('STROBE', 200, 752);
-    g.fillStyle = '#aab3c2'; g.font = `12px ${FONT}`; g.fillText('ON', 100, 666); g.fillText('ON', 200, 666);
-    g.textAlign = 'left';
-  } });
+  // Left: a status display, and keys for the settings that need typing or a confirmation.
+  const leftAt = new THREE.Vector3(-0.5, SIDE.top + 0.001, SIDE.z);
+  const { point: leftPoint } = roomControls.build({
+    px: SIDE.px, width: SIDE.w, parent: body, position: leftAt, tilt: FLAT,
+    groups: [
+      { name: 'STATUS', controls: [], x: 22, y: 36, w: 256, h: 222, columns: 1, scale: 1 },
+      { ...PANELS.left[0], x: 22, y: 292, w: 256, h: 478, columns: 2, scale: 1.55 },
+    ],
+  });
+  const left = (x, y, lift) => { const p = leftPoint(x, y); return new THREE.Vector3(leftAt.x + p.x, leftAt.y + lift, leftAt.z - p.y); };
   const miniCanvas = Object.assign(document.createElement('canvas'), { width: 256, height: 192 });
   const mini = { canvas: miniCanvas, ctx: miniCanvas.getContext('2d'), texture: new THREE.CanvasTexture(miniCanvas) };
   mini.texture.colorSpace = THREE.SRGBColorSpace;
-  const miniCentre = left(150, 140, 0.012);
+  const miniCentre = left(150, 156, 0.012);
   box(0.16, 0.012, 0.125, miniCentre.x, miniCentre.y - 0.006, miniCentre.z, frame);
   const miniGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.145, 0.108), new THREE.MeshBasicMaterial({ map: mini.texture, toneMapped: false }));
   miniGlass.rotation.x = -Math.PI / 2;
   miniGlass.position.copy(miniCentre).setY(miniCentre.y + 0.0005);
   body.add(miniGlass);
-  ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLR', '0', 'ENT'].forEach((label, i) => {
-    const p = left(80 + (i % 3) * 70, 320 + Math.floor(i / 3) * 72);
-    box(0.042, 0.012, 0.042, p.x, p.y + 0.006, p.z, frame);
-    const cap = new THREE.Mesh(new THREE.PlaneGeometry(0.038, 0.038), new THREE.MeshStandardMaterial({ map: keyTexture(label), roughness: 0.6 }));
-    cap.rotation.x = -Math.PI / 2;
-    cap.position.set(p.x, p.y + 0.0125, p.z);
-    body.add(cap);
+  // Right: what Orbit keeps of a Claude Code session and for how long.
+  roomControls.build({
+    px: SIDE.px, width: SIDE.w, parent: body, position: new THREE.Vector3(0.5, SIDE.top + 0.001, SIDE.z), tilt: FLAT,
+    groups: [{ ...PANELS.right[0], x: 22, y: 36, w: 256, h: 734, columns: 2, scale: 1.2 }],
   });
-  upToggle(left(100, 705), 0.45);
-  upToggle(left(200, 705), -0.45);
-  // Right: a side stick, a trim wheel and the autopilot buttons.
-  const right = consoleFace({ ...SIDE, centre: new THREE.Vector3(0.5, SIDE.top + 0.001, SIDE.z), draw: (g, W) => {
-    frameGroup(g, 22, 36, W - 44, 330, 'STICK');
-    g.strokeStyle = '#596274'; g.lineWidth = 2;
-    g.beginPath(); g.arc(150, 220, 70, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.moveTo(150, 140); g.lineTo(150, 300); g.moveTo(70, 220); g.lineTo(230, 220); g.stroke();
-    frameGroup(g, 22, 400, W - 44, 200, 'TRIM');
-    g.fillStyle = '#0d1016'; g.fillRect(120, 440, 60, 130);
-    g.font = `bold 13px ${FONT}`; g.fillStyle = '#aab3c2'; g.textAlign = 'center';
-    g.fillText('NOSE DN', 150, 434 + 0); g.fillText('NOSE UP', 150, 590);
-    frameGroup(g, 22, 636, W - 44, 140, 'AUTO');
-    g.textAlign = 'left';
-  } });
-  const stickBase = right(150, 220);
-  const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.03, 14), rubber);
-  boot.position.copy(stickBase).setY(stickBase.y + 0.015);
-  const stick = new THREE.Group();
-  stick.position.copy(stickBase).setY(stickBase.y + 0.03);
-  stick.rotation.x = 0.12;
-  const gripMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.02, 0.12, 12), rubber);
-  gripMesh.position.y = 0.06;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.021, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), rubber);
-  head.position.y = 0.12;
-  const press = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.006, 10), new THREE.MeshStandardMaterial({ color: 0xc8352b, roughness: 0.4 }));
-  press.position.set(0.004, 0.14, 0);
-  const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.025, 0.01), bezel);
-  trigger.position.set(0, 0.09, -0.02);
-  stick.add(gripMesh, head, press, trigger);
-  body.add(boot, stick);
-  const trimAt = right(150, 505, 0.012);
-  const trim = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.026, 24), rubber);
-  trim.rotation.z = Math.PI / 2;
-  trim.position.copy(trimAt).setY(trimAt.y - 0.03);
-  const mark = new THREE.Mesh(new THREE.BoxGeometry(0.027, 0.004, 0.006), white);
-  mark.position.set(0, 0.05, 0);
-  trim.add(mark);
-  body.add(trim);
-  [['AP', 'ON', 'green', 'steady'], ['A/THR', '', 'blue', 'steady']].forEach((legend, i) => litButton(right(100 + i * 100, 710), legend));
 
   // Cable bundles from the overhead panel across the ceiling and down the back corners.
   for (const side of [-1, 1]) for (const offset of [0, 0.05]) {
@@ -874,15 +617,22 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     room.updateMatrixWorld(true);
   }
 
-  // Free look from the seat: yaw and pitch in the room's own frame, eased.
-  const look = { yaw: 0, pitch: REST_PITCH, yawTo: 0, pitchTo: REST_PITCH, zoom: 1, zoomTo: 1 };
+  // Free look from the seat: a direction in the room's own frame, eased.
+  const AHEAD = new THREE.Vector3(0, Math.sin(REST_PITCH), -Math.cos(REST_PITCH));
+  const REACH = { down: -0.91, back: 0.2 }; // How far down and behind the seat you can look.
+  const look = { now: AHEAD.clone(), to: AHEAD.clone(), zoom: 1, zoomTo: 1 };
+  // Which way is up on the window. Looking up or down, it leans to the back or the front of the
+  // room, so the lettering of the overhead panel and the consoles stays upright.
+  function upFor(direction, out) {
+    const lean = THREE.MathUtils.smoothstep(Math.abs(direction.y), 0.5, 0.8);
+    return out.set(0, 1 - lean, Math.sign(direction.y) * lean);
+  }
   const eyeWorld = new THREE.Vector3();
   const lookAt = new THREE.Vector3();
   const roomUp = new THREE.Vector3();
   function pose(delta) {
     const k = 1 - Math.exp(-delta * 8);
-    look.yaw += (look.yawTo - look.yaw) * k;
-    look.pitch += (look.pitchTo - look.pitch) * k;
+    look.now.lerp(look.to, k).normalize();
     if (look.zoom !== look.zoomTo) {
       look.zoom += (look.zoomTo - look.zoom) * k;
       if (Math.abs(look.zoomTo - look.zoom) < 0.002) look.zoom = look.zoomTo;
@@ -891,16 +641,23 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     }
     eyeWorld.copy(EYE).multiplyScalar(S);
     room.localToWorld(eyeWorld);
-    lookAt.set(Math.sin(look.yaw) * Math.cos(look.pitch), Math.sin(look.pitch), -Math.cos(look.yaw) * Math.cos(look.pitch)).add(EYE).multiplyScalar(S);
+    lookAt.copy(look.now).add(EYE).multiplyScalar(S);
     room.localToWorld(lookAt);
-    roomUp.set(0, 1, 0).applyQuaternion(room.quaternion);
+    upFor(look.now, roomUp).applyQuaternion(room.quaternion);
     camera.position.copy(eyeWorld);
     camera.up.copy(roomUp);
     camera.lookAt(lookAt);
   }
-  function lookBy(yaw, pitch) {
-    look.yawTo = THREE.MathUtils.clamp(look.yawTo + yaw, -1.35, 1.35);
-    look.pitchTo = THREE.MathUtils.clamp(look.pitchTo + pitch, -0.85, 1.4);
+  // Turns the view by angles along the window's right and up.
+  const across = new THREE.Vector3(), above = new THREE.Vector3();
+  function lookBy(right, up) {
+    const { to } = look;
+    across.crossVectors(to, upFor(to, above)).normalize();
+    above.crossVectors(across, to);
+    to.addScaledVector(across, right).addScaledVector(above, up).normalize();
+    to.y = Math.max(REACH.down, to.y);
+    to.z = Math.min(REACH.back, to.z);
+    to.normalize();
   }
   const drag = (dx, dy) => lookBy(-dx * 0.004 / look.zoom, dy * 0.003 / look.zoom);
   // Zoom narrows the view, so the room is drawn larger and not only enlarged. The view turns with it
@@ -915,7 +672,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     settle = DETAIL_WAIT;
     if (!pointer) return;
     const shift = at => Math.atan(at * before) - Math.atan(at * after);
-    lookBy(shift(pointer.x * camera.aspect) / Math.max(0.3, Math.cos(look.pitchTo)), shift(pointer.y));
+    lookBy(shift(pointer.x * camera.aspect), shift(pointer.y));
   }
   // Screen detail follows the zoom: as many canvas pixels as the window shows, up to three for each
   // drawing unit. It changes once the zoom stops, because each larger upload stalls WebKit.
@@ -1618,11 +1375,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const armed = launcher.panel(targetId).armed;
     launchButtonMaterial.color.set(CLAUDE).multiplyScalar(launchState.flash > 0 ? 1.6 : armed ? (Math.floor(time * 4) % 2 ? 1.6 : 0.3) : targetId ? 0.9 + 0.1 * Math.sin(time * 2) : 0.15).multiplyScalar(mains);
     launchState.flash -= delta;
-    for (const { material, colour, mode, phase } of buttons) {
+    roomControls.update(delta);
+    for (const { material, colour, mode, phase, lit, level } of buttons) {
       const blink = Math.sin(time * 2.2 + phase) > 0;
       const count = state => sessions.some(session => session.state === state);
-      const on = mode === 'steady' || (mode === 'blink' && blink) || (mode === 'waiting' ? count('waiting') && blink : STATE[mode] && count(mode));
-      material.color.copy(colour).multiplyScalar((on ? 1 : 0.12) * mains);
+      const on = lit ? lit() : mode === 'steady' || (mode === 'blink' && blink) || (mode === 'waiting' ? count('waiting') && blink : STATE[mode] && count(mode));
+      material.color.copy(colour).multiplyScalar((on ? 1 : level?.() ?? 0.12) * mains);
     }
     ringTexture.rotation = -time * 0.2;
     aimFrustum();
@@ -1655,12 +1413,13 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   }
 
   const raycaster = new THREE.Raycaster();
-  const pickable = [...screens.map(screen => screen.glass), planetScreen.glass, launch.glass, ...keys];
+  const pickable = [...screens.map(screen => screen.glass), planetScreen.glass, launch.glass, ...keys, ...roomControls.plates];
   function hit(pointer) {
     raycaster.setFromCamera(pointer, camera);
     const found = raycaster.intersectObjects(pickable, false)[0];
     if (!found) return null;
     const action = found.object.userData.action;
+    if (action.type === 'setting') return { ...action, uv: found.uv };
     const [u, v] = [found.uv.x, 1 - found.uv.y];
     // Physical keys: soft keys on the bezel strips and the launch panel's knobs and button.
     if (action.type === 'key') {
@@ -1711,7 +1470,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // The shell, panels and switches never move, so each material's parts become one mesh: hundreds of
   // draw calls fewer. Parts that react, move or light up on their own stay as they are.
   function mergeFixedParts() {
-    const apart = new Set([...pickable, hudMesh, ringMesh, ...screens.map(screen => screen.live.mesh)]);
+    const apart = new Set([...pickable, ...roomControls.moving, hudMesh, ringMesh, ...screens.map(screen => screen.live.mesh)]);
     for (const knob of Object.values(launchKnobs)) knob.traverse(part => apart.add(part));
     const groups = new Map();
     body.updateWorldMatrix(true, true);
@@ -1740,9 +1499,10 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     show(value) {
       if (value) {
         place();
-        look.yaw = look.yawTo = 0; look.pitch = look.pitchTo = REST_PITCH; look.zoom = look.zoomTo = 1;
+        look.now.copy(AHEAD); look.to.copy(AHEAD); look.zoom = look.zoomTo = 1;
         detail = detailRange[0]; settle = 0;
         override = picked = null; page = 0;
+        roomControls.sync();
         chooseDefault(); fitCentre(); snap = true; track(0, 0);
         for (const display of displays) refresh(display, clock);
         pose(0); aimFrustum();
@@ -1778,11 +1538,23 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       return { x: box.min.x, y: box.min.y, width: box.max.x - box.min.x, height: box.max.y - box.min.y };
     },
     // True when the pointer is over something that reacts to a click.
-    pick(pointer) { return Boolean(hit(pointer)); },
+    pick(pointer) { const action = hit(pointer); return action?.type === 'setting' ? roomControls.active(action) : Boolean(action); },
+    // The setting under the pointer, or the one being turned: { name, value, hint }.
+    describe(pointer) {
+      const { held } = roomControls;
+      if (held) return roomControls.describe({ cell: held }, { x: 1 });
+      const action = hit(pointer);
+      return action?.type === 'setting' ? roomControls.describe(action, action.uv) : null;
+    },
+    // Takes hold of the knob or lever under the pointer. While it is held, drags go to turnHeld().
+    grab(pointer) { const action = hit(pointer); return action?.type === 'setting' && roomControls.grab(action, action.uv); },
+    turnHeld(dx, dy, pointer) { raycaster.setFromCamera(pointer, camera); roomControls.dragHeld(dx, dy, raycaster.ray); },
+    release() { roomControls.release(); },
     // Runs a click. Returns the task to show when the click leaves the room for a planet.
     click(pointer) {
       const action = hit(pointer);
       if (!action) return null;
+      if (action.type === 'setting') { roomControls.press(action, action.uv, raycaster.ray); return null; }
       if (action.type === 'track') targetId = action.taskId;
       if (action.type === 'focus') return action.taskId;
       if (action.type === 'log') pageLog(screens[action.slot]);

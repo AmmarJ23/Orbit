@@ -16,6 +16,7 @@ import { createPlanetNotes } from './planet-notes.js';
 import { createAgents } from './agents.js';
 import { radialFade } from './canvas-paint.js';
 import { createControlRoom } from './control-room.js';
+import { formSettings } from './room-settings.js';
 import { createRoomPassage, roomOpenings } from './room-passage.js';
 import { createAgentsView, stateNames as agentStateNames } from './agents-view.js';
 import { createLaunchConsole } from './launch-console.js';
@@ -452,6 +453,11 @@ const controlRoom = createControlRoom({
   onAssign: (id, taskId) => agentsView.assign(id, taskId),
   onAttach: id => agentsView.attach(id),
   transcript: id => agentsView.transcript(id),
+  // The panels work the Settings card's own inputs. Settings that need typing open the card.
+  settings: formSettings({
+    status: source => source === 'Claude' ? agentsView.connected : Boolean(controller.snapshot?.sources?.[source]?.connection?.connected),
+    open(tab, field) { openSettings(); $(tab).click(); $(field).scrollIntoView({ block: 'center' }); $(field).focus({ preventScroll: true }); },
+  }),
 });
 let launchConsole = null;
 let agentRoom = 'room';
@@ -696,11 +702,29 @@ const pickable = () => view === 'completed'
 // Completed copies stand in for their planet.
 const pick = () => { const object = raycaster.intersectObjects(pickable())[0]?.object; return object?.userData.owner ?? object ?? null; };
 const pickStation = () => view === 'active' && raycaster.intersectObject(station, true).length > 0;
+// In the control room, a tag beside the pointer names the setting there and its value.
+let roomGrip = null; // The knob or lever being dragged: { moved }.
+const roomTag = $('room-tag');
+function showRoomTag(info, e) {
+  roomTag.classList.toggle('on', Boolean(info));
+  if (!info) return;
+  for (const part of ['name', 'value', 'hint']) roomTag.querySelector(`.${part}`).textContent = info[part];
+  const left = Math.min(e.clientX + 16, innerWidth - roomTag.offsetWidth - 12), top = e.clientY + 22 + roomTag.offsetHeight > innerHeight ? e.clientY - roomTag.offsetHeight - 14 : e.clientY + 22;
+  roomTag.style.transform = `translate(${left}px, ${top}px)`;
+}
+function letGo() { controlRoom.release(); roomGrip = null; }
 // Hover reveals a label for waiting planets, or for any planet while labels are off.
 canvas.addEventListener('pointermove', e => {
   if (passage.inside) {
-    if (e.buttons) controlRoom.drag(e.movementX, e.movementY);
-    else { pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1); canvas.style.cursor = controlRoom.pick(pointer) ? 'pointer' : 'grab'; }
+    pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
+    if (roomGrip) {
+      // A small slip of the hand is still a click.
+      if (!roomGrip.moved && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 5) return;
+      roomGrip.moved = true;
+      controlRoom.turnHeld(e.movementX, e.movementY, pointer);
+    } else if (e.buttons) controlRoom.drag(e.movementX, e.movementY);
+    else canvas.style.cursor = controlRoom.pick(pointer) ? 'pointer' : 'grab';
+    showRoomTag(e.buttons && !roomGrip ? null : controlRoom.describe(pointer), e);
     return;
   }
   if (e.buttons || travel.active || passage.moving) return;
@@ -729,17 +753,26 @@ canvas.addEventListener('wheel', e => {
 let pinch = 1;
 canvas.addEventListener('gesturestart', e => { pinch = 1; e.preventDefault(); });
 canvas.addEventListener('gesturechange', e => { zoomRoom(e.scale / pinch, e); pinch = e.scale; });
-canvas.addEventListener('pointerleave', () => { hovered = null; hoveredProbe = null; hoveredAgent = null; beaconHover = false; stationHover = false; });
+canvas.addEventListener('pointerleave', () => { showRoomTag(null); hovered = null; hoveredProbe = null; hoveredAgent = null; beaconHover = false; stationHover = false; });
 canvas.addEventListener('pointerdown', e => {
   if (passage.moving) { down = null; passage.finish(); return; }
   down = {x:e.clientX, y:e.clientY};
+  if (!passage.inside || e.button !== 0) return;
+  pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
+  if (controlRoom.grab(pointer)) { roomGrip = { moved: false }; canvas.setPointerCapture(e.pointerId); }
 });
+canvas.addEventListener('pointercancel', () => { if (roomGrip) letGo(); down = null; });
 canvas.addEventListener('pointerup', e => {
+  if (roomGrip) { const { moved } = roomGrip; letGo(); if (moved) { down = null; return; } }
   if (!down || travel.active || Math.hypot(e.clientX-down.x,e.clientY-down.y)>5) return;
   if (passage.inside) {
     pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
     const focus = controlRoom.click(pointer);
     down = null;
+    // Labels and Motion change only once they are saved, so the tag is read again then.
+    const retag = () => { if (passage.inside && roomTag.classList.contains('on')) showRoomTag(controlRoom.describe(pointer), e); };
+    showRoomTag(controlRoom.describe(pointer), e);
+    setTimeout(retag, 300);
     if (focus && taskPlanets.has(focus)) { pendingFocus = focus; setView('overview'); }
     return;
   }
