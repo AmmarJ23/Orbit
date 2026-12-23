@@ -1,9 +1,11 @@
 // The control room's side walls: a mission board with the tasks on the right, a notes board on the
-// left, lockers and emergency gear round them, and an airlock door at the back
+// left, lockers and emergency gear round them, and an airlock hatch at the back
 // between a space suit and a chart of the system. The boards are screens: control-room.js redraws
 // one only when its key changes, and sends clicks to `hit`.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createDecals, needleAngle } from './room-decals.js';
 
 const BOARD = { w: 0.456, h: 0.912, tex: [400, 800], z: 0.595, y: 1.66 };
 const WALL = 1.61; // The walls' inner face, from the middle of the room.
@@ -66,26 +68,26 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     labels.push(text);
   }
   function engrave(g, text, y) {
-    const { w, h } = PLATE, alarm = text === 'FIRE';
-    g.fillStyle = alarm ? '#8e2620' : '#8b95a6'; g.fillRect(0, y, w, h);
+    const { w, h } = PLATE;
+    g.fillStyle = '#8b95a6'; g.fillRect(0, y, w, h);
     // Brushed metal: fine strokes along the plate, the same each time.
     for (let i = 0; i < h; i++) { const shade = Math.sin(i * 12.9898) * 43758.5453 % 1; g.fillStyle = shade > 0 ? `rgba(255,255,255,${shade * 0.09})` : `rgba(0,0,0,${-shade * 0.09})`; g.fillRect(0, y + i, w, 1); }
-    g.strokeStyle = alarm ? '#e9d9d6' : '#2a3242'; g.lineWidth = 3; g.beginPath(); g.roundRect(9, y + 9, w - 18, h - 18, 10); g.stroke();
+    g.strokeStyle = '#2a3242'; g.lineWidth = 3; g.beginPath(); g.roundRect(9, y + 9, w - 18, h - 18, 10); g.stroke();
     for (const x of [34, w - 34]) {
       g.fillStyle = '#4a5466'; g.beginPath(); g.arc(x, y + h / 2, 10, 0, Math.PI * 2); g.fill();
       g.strokeStyle = '#c9d1de'; g.lineWidth = 3; g.beginPath(); g.moveTo(x - 6, y + h / 2 - 5); g.lineTo(x + 6, y + h / 2 + 5); g.stroke();
     }
     // Cut letters: a light lower edge under dark paint.
     g.font = 'bold 72px "DIN Alternate", "Avenir Next Condensed", "Helvetica Neue", Arial, sans-serif'; g.letterSpacing = '4px';
-    if (!alarm) { g.fillStyle = 'rgba(255,255,255,0.45)'; g.fillText(text, w / 2, y + h / 2 + 5, w - 110); }
-    g.fillStyle = alarm ? '#f6ecea' : '#1b2230'; g.fillText(text, w / 2, y + h / 2 + 3, w - 110);
+    g.fillStyle = 'rgba(255,255,255,0.45)'; g.fillText(text, w / 2, y + h / 2 + 5, w - 110);
+    g.fillStyle = '#1b2230'; g.fillText(text, w / 2, y + h / 2 + 3, w - 110);
   }
   function light(g, text, y) {
     const { w, h } = PLATE;
     g.fillStyle = '#232b39'; g.fillRect(0, y, w, h);
     g.fillStyle = '#0b0e14'; g.beginPath(); g.roundRect(10, y + 10, w - 20, h - 20, 8); g.fill();
     g.font = `bold 64px ${FONT}`; g.letterSpacing = '2px';
-    g.fillStyle = text === 'FIRE' ? '#ff7a6b' : '#ffb35c'; g.fillText(text, w / 2, y + h / 2 + 3, w - 60);
+    g.fillStyle = '#ffb35c'; g.fillText(text, w / 2, y + h / 2 + 3, w - 60);
     g.fillStyle = 'rgba(11,14,20,0.35)'; for (let i = 12; i < h - 12; i += 6) g.fillRect(10, y + i, w - 20, 2);
   }
   const STYLES = {
@@ -119,6 +121,12 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
   // Glass is unlit: the lamp by the seat would wash it out. Streaks on it stand for a reflection.
   const dark = new THREE.MeshBasicMaterial({ color: 0x0a101c });
   const sheen = new THREE.MeshBasicMaterial({ color: 0x1a2740 });
+  const green = new THREE.MeshStandardMaterial({ color: 0x2a6b45, roughness: 0.6, metalness: 0.1 });
+  const redLeaf = new THREE.MeshStandardMaterial({ color: 0x5c2a3c, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
+  const grow = new THREE.MeshBasicMaterial({ color: 0xe58fd0 });
+  const ready = new THREE.MeshBasicMaterial({ color: 0x6fd08c });
+  const film = new THREE.MeshBasicMaterial({ color: 0xe9a8dc, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
+  const decals = createDecals(), { print, material: ink } = decals;
 
   const meshes = {};
   for (const [side, kind] of [[1, 'missions'], [-1, 'notes']]) {
@@ -162,44 +170,72 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     locker(1.15, 0.545, 0.34, 0.89, side > 0 ? 'TOOLS' : 'SUITS');
     locker(1.73, 0.545, 0.48, 0.89, side > 0 ? 'STORAGE 5' : 'STORAGE 6');
 
-    // The bay by the back wall: a greenhouse on the right, shelves with spares on the left.
+    // A soft bag or a rounded case. `z` is where its back sits.
+    const soft = (w, h, d, x, y, z, material, radius = 0.02) => add(new RoundedBoxGeometry(w, h, d, 3, radius), material, x, y, z + d / 2);
+    const card = (name, w, h, x, y, z) => add(print(name, new THREE.PlaneGeometry(w, h)), ink, x, y, z);
+
+    // The bay by the back wall: a plant growth unit on the right, shelves with spares on the left.
     const sx = at(1.73);
     if (side > 0) {
       box(0.5, 0.74, 0.01, sx, 1.72, 0, panel);
-      box(0.5, 0.11, 0.17, sx, 1.4, 0.01, frame);
-      box(0.46, 0.012, 0.13, sx, 1.456, 0.03, cable);
-      box(0.5, 0.05, 0.17, sx, 2.065, 0.01, frame);
-      box(0.42, 0.006, 0.05, sx, 2.038, 0.07, lit);
-      for (const dx of [-0.24, 0.24]) box(0.014, 0.6, 0.014, sx + dx, 1.75, 0.16, rail);
-      // Each plant is a ring of leaves that lean out, with a few upright ones in the middle.
-      [[-0.17, 1], [-0.055, 0.72], [0.06, 1.12], [0.175, 0.85]].forEach(([dx, size], plant) => {
-        for (let i = 0; i < 9; i++) {
-          const inner = i > 5, length = (inner ? 0.2 : 0.15) * size;
-          const shape = new THREE.SphereGeometry(1, 7, 5).scale(0.024 * size, length / 2, 0.005).translate(0, length / 2, 0);
-          shape.rotateX(inner ? 0.18 : 0.75).rotateY(i * 2.4 + plant);
-          add(shape, leaf, sx + dx, 1.46, 0.095);
+      box(0.5, 0.11, 0.2, sx, 1.4, 0.01, frame);
+      // The lamp head: rows of pink and white lights under a deep hood.
+      box(0.5, 0.07, 0.2, sx, 2.055, 0.01, frame);
+      box(0.46, 0.006, 0.16, sx, 2.018, 0.03, cable);
+      for (let i = 0; i < 9; i++) for (let row = 0; row < 3; row++) box(0.026, 0.004, 0.012, sx - 0.2 + i * 0.05, 2.0135, 0.055 + row * 0.045, (i + row) % 3 ? grow : lit);
+      for (const dx of [-0.235, 0.235]) box(0.014, 0.565, 0.014, sx + dx, 1.7375, 0.18, rail);
+      // A clear curtain round the plants keeps the air moist.
+      add(new THREE.PlaneGeometry(0.455, 0.56), film, sx, 1.738, 0.187);
+      for (const y of [1.6, 1.74, 1.88]) box(0.456, 0.004, 0.004, sx, y, 0.185, rail);
+      // Each plant grows from a fabric pillow with a slit: green lettuce, and two red ones.
+      [[-0.165, 1, leaf], [-0.055, 0.8, redLeaf], [0.055, 1.08, leaf], [0.165, 0.86, redLeaf]].forEach(([dx, size, colour], plant) => {
+        soft(0.1, 0.034, 0.13, sx + dx, 1.468, 0.03, white, 0.014);
+        for (let ring = 0; ring < 3; ring++) for (let i = 0; i < 7; i++) {
+          const length = (0.13 - ring * 0.022) * size, lean = 1.0 - ring * 0.36;
+          // A broad leaf with a wavy edge that curls out at the tip.
+          const shape = new THREE.PlaneGeometry(0.085 * size, length, 4, 5).translate(0, length / 2, 0), { position } = shape.attributes;
+          for (let v = 0; v < position.count; v++) {
+            const along = position.getY(v) / length, across = position.getX(v) / (0.0425 * size), wide = Math.sin(Math.PI * (0.12 + along * 0.8)) ** 0.7;
+            position.setXYZ(v, position.getX(v) * wide, position.getY(v), along * along * 0.035 * size + across * across * -0.012 + Math.sin(along * 9 + across * 5 + i) * 0.004 * Math.abs(across));
+          }
+          shape.rotateX(lean).rotateY(i * Math.PI * 2 / 7 + ring * 0.45 + plant);
+          shape.computeVertexNormals();
+          add(shape, colour, sx + dx, 1.482, 0.095);
         }
       });
-      label(wall, 'GREENHOUSE', sx, 1.4, 0.18, 0.19);
+      card('planter', 0.17, 0.0364, sx - 0.13, 1.4, 0.2105);
+      // Water: a filler cap and a small switch.
+      for (const [dx, radius, material] of [[0.1, 0.02, rail], [0.17, 0.012, ready]]) add(new THREE.CylinderGeometry(radius, radius, 0.012, 18).rotateX(Math.PI / 2), material, sx + dx, 1.4, 0.216);
     } else {
       box(0.5, 0.92, 0.01, sx, 1.68, 0, panel);
       for (const shelf of [1.26, 1.68]) {
-        box(0.5, 0.018, 0.18, sx, shelf, 0.01, frame);
-        box(0.492, 0.012, 0.012, sx, shelf + 0.075, 0.174, rail); // Set in from the shelf's edges: flush faces flicker.
-        for (const dx of [-0.24, 0.24]) box(0.012, 0.072, 0.012, sx + dx, shelf + 0.045, 0.174, rail);
+        box(0.5, 0.018, 0.2, sx, shelf, 0.01, frame);
+        // Straps hold the load: one along the front, and buckles at its ends.
+        box(0.492, 0.022, 0.003, sx, shelf + 0.085, 0.197, orange);
+        for (const dx of [-0.236, 0.236]) { box(0.012, 0.1, 0.01, sx + dx, shelf + 0.059, 0.188, rail); box(0.03, 0.034, 0.006, sx + dx * 0.86, shelf + 0.085, 0.2, bezel); }
       }
-      const spare = (dx, shelf, w, h, material) => {
-        box(w, h, 0.13, sx + dx, shelf + 0.009 + h / 2, 0.025, material);
-        box(w + 0.004, 0.008, 0.134, sx + dx, shelf + h * 0.72, 0.024, cable);
-        for (const lx of [-0.28, 0.28]) box(0.018, 0.026, 0.006, sx + dx + lx * w, shelf + h * 0.72, 0.156, rail);
+      // Transfer bags: soft white bags with webbing, a handle and a tag.
+      const bag = (dx, shelf, w, h, name) => {
+        soft(w, h, 0.16, sx + dx, shelf + 0.01 + h / 2, 0.025, white, 0.028);
+        for (const lx of [-0.34, 0.34]) box(0.016, h - 0.03, 0.003, sx + dx + lx * w, shelf + 0.01 + h / 2, 0.184, bezel);
+        card(name, 0.07, 0.08, sx + dx, shelf + 0.01 + h - 0.068, 0.1865);
       };
-      spare(-0.13, 1.26, 0.2, 0.2, bezel); spare(0.1, 1.26, 0.2, 0.15, shell);
-      spare(0.1, 1.42, 0.17, 0.11, white);
-      spare(-0.1, 1.68, 0.27, 0.17, shell);
-      for (const dx of [0.1, 0.19]) {
-        add(new THREE.CylinderGeometry(0.038, 0.038, 0.2, 16), white, sx + dx, 1.79, 0.09);
-        add(new THREE.CylinderGeometry(0.039, 0.039, 0.025, 16), orange, sx + dx, 1.84, 0.09);
-        add(new THREE.CylinderGeometry(0.016, 0.022, 0.03, 12), rail, sx + dx, 1.905, 0.09);
+      bag(-0.12, 1.26, 0.23, 0.25, 'tag1');
+      bag(0.12, 1.68, 0.22, 0.23, 'tag2');
+      // Hard cases with a lid line, latches and a handle.
+      const hard = (dx, base, w, h, material) => {
+        soft(w, h, 0.15, sx + dx, base + h / 2, 0.025, material, 0.012);
+        box(w - 0.032, 0.005, 0.002, sx + dx, base + h * 0.68, 0.1745, cable);
+        for (const lx of [-0.3, 0.3]) box(0.02, 0.03, 0.007, sx + dx + lx * w, base + h * 0.66, 0.1745, rail);
+        box(0.06, 0.01, 0.012, sx + dx, base + h * 0.45, 0.1745, cable);
+      };
+      hard(0.12, 1.27, 0.2, 0.13, bezel); hard(0.12, 1.401, 0.17, 0.1, yellow);
+      for (const dx of [-0.185, -0.085]) {
+        add(new THREE.CylinderGeometry(0.041, 0.041, 0.2, 24), white, sx + dx, 1.791, 0.095);
+        add(new THREE.SphereGeometry(0.041, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2), white, sx + dx, 1.891, 0.095);
+        add(print('bottle', new THREE.CylinderGeometry(0.0417, 0.0417, 0.05, 20, 1, true, -0.7, 2.4)), ink, sx + dx, 1.84, 0.095);
+        add(new THREE.CylinderGeometry(0.012, 0.014, 0.03, 12), rail, sx + dx, 1.945, 0.095);
+        add(new THREE.CylinderGeometry(0.022, 0.022, 0.012, 8), cable, sx + dx, 1.966, 0.095);
       }
       label(wall, 'SPARES', sx, 2.075, 0.01, 0.17);
     }
@@ -212,40 +248,78 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
 
     // Emergency gear above it.
     if (side > 0) {
-      const y = 1.68, z = 0.075;
-      box(0.17, 0.5, 0.012, gx, y + 0.02, 0, panel);
-      add(new THREE.CylinderGeometry(0.052, 0.052, 0.3, 20), red, gx, y - 0.04, z);
-      add(new THREE.SphereGeometry(0.052, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), red, gx, y + 0.11, z);
-      add(new THREE.CylinderGeometry(0.054, 0.054, 0.014, 20), cable, gx, y - 0.19, z);
-      add(new THREE.CylinderGeometry(0.014, 0.018, 0.05, 10), rail, gx, y + 0.18, z);
-      box(0.02, 0.012, 0.1, gx, y + 0.215, z - 0.03, cable);
-      box(0.02, 0.01, 0.08, gx, y + 0.19, z + 0.005, rail);
-      const hose = new THREE.CatmullRomCurve3([[0.012, 0.185], [0.06, 0.18], [0.082, 0.12], [0.076, 0], [0.068, -0.1]].map(([x, dy]) => new THREE.Vector3(gx + x, y + dy, z)));
-      add(new THREE.TubeGeometry(hose, 24, 0.008, 8), cable, 0, 0, 0);
-      add(new THREE.CylinderGeometry(0.009, 0.015, 0.05, 10), cable, gx + 0.067, y - 0.12, z);
-      for (const dy of [-0.12, 0.05]) {
-        add(new THREE.CylinderGeometry(0.055, 0.055, 0.018, 20, 1, true), bezel, gx, y + dy, z);
-        box(0.05, 0.018, 0.03, gx, y + dy, 0.008, bezel);
+      const y = 1.68, z = 0.082;
+      box(0.17, 0.52, 0.012, gx, y + 0.02, 0, panel);
+      add(new THREE.CylinderGeometry(0.058, 0.058, 0.31, 32), red, gx, y - 0.045, z);
+      add(new THREE.SphereGeometry(0.058, 32, 10, 0, Math.PI * 2, 0, Math.PI / 2), red, gx, y + 0.11, z);
+      add(new THREE.CylinderGeometry(0.06, 0.06, 0.016, 32), cable, gx, y - 0.2, z);
+      // The label wraps round the front, turned a little towards the seat.
+      add(print('extinguisher', new THREE.CylinderGeometry(0.0587, 0.0587, 0.19, 24, 1, true, -1.6, 2.3)), ink, gx, y - 0.02, z);
+      // Valve: a collar, a body with a gauge on the front, two levers and the safety pin with its ring.
+      add(new THREE.CylinderGeometry(0.02, 0.024, 0.02, 16), rail, gx, y + 0.17, z);
+      box(0.032, 0.04, 0.036, gx, y + 0.198, z - 0.018, rail);
+      add(new THREE.CylinderGeometry(0.017, 0.017, 0.012, 20).rotateX(Math.PI / 2), bezel, gx, y + 0.198, z + 0.024);
+      add(new THREE.CircleGeometry(0.0145, 20), white, gx, y + 0.198, z + 0.0305);
+      add(new THREE.RingGeometry(0.009, 0.0125, 16, 1, 0.5, 1.6), green, gx, y + 0.198, z + 0.031);
+      add(new THREE.PlaneGeometry(0.002, 0.012).translate(0, 0.004, 0).rotateZ(-0.2), dark, gx, y + 0.198, z + 0.0315);
+      const lever = (height, tilt, length) => add(new THREE.BoxGeometry(0.022, 0.007, length).translate(0, 0, length / 2).rotateX(tilt), cable, gx, y + height, z - 0.022);
+      lever(0.222, 0.12, 0.105); lever(0.236, -0.22, 0.12);
+      add(new THREE.CylinderGeometry(0.0025, 0.0025, 0.05, 8).rotateZ(Math.PI / 2), rail, gx - 0.012, y + 0.229, z + 0.004);
+      add(new THREE.TorusGeometry(0.014, 0.0022, 8, 24).rotateY(0.5), yellow, gx - 0.046, y + 0.22, z + 0.004);
+      const hose = new THREE.CatmullRomCurve3([[0.016, 0.198], [0.06, 0.192], [0.09, 0.13], [0.086, 0.02], [0.078, -0.07]].map(([x, dy]) => new THREE.Vector3(gx + x, y + dy, z)));
+      add(new THREE.TubeGeometry(hose, 32, 0.0085, 10), cable, 0, 0, 0);
+      add(new THREE.CylinderGeometry(0.01, 0.018, 0.07, 14), cable, gx + 0.075, y - 0.105, z);
+      for (const dy of [-0.155, 0.095]) {
+        add(new THREE.CylinderGeometry(0.0605, 0.0605, 0.018, 32, 1, true), bezel, gx, y + dy, z);
+        box(0.05, 0.018, 0.03, gx, y + dy, 0.01, bezel);
+        box(0.03, 0.026, 0.01, gx - 0.03, y + dy, z + 0.048, rail);
       }
-      label(wall, 'FIRE', gx, y + 0.32, 0, 0.16);
     } else {
-      const y = 1.86;
-      box(0.26, 0.28, 0.07, gx, y, 0, panel);
-      box(0.24, 0.26, 0.008, gx, y, 0.07, bezel);
-      box(0.24, 0.03, 0.002, gx, y + 0.075, 0.078, yellow);
-      box(0.24, 0.03, 0.002, gx, y - 0.075, 0.078, yellow);
-      label(wall, 'OXYGEN', gx, y, 0.078, 0.17);
-      box(0.07, 0.014, 0.014, gx, y - 0.112, 0.078, rail);
+      // Emergency oxygen: a bottle and a mask in an open tray, so that one hand can take both.
+      const y = 1.93;
+      box(0.3, 0.3, 0.012, gx, y, 0, cable);
+      for (const [w, h, dx, dy] of [[0.31, 0.014, 0, 0.15], [0.31, 0.014, 0, -0.15], [0.014, 0.286, -0.148, 0], [0.014, 0.286, 0.148, 0]]) box(w, h, 0.085, gx + dx, y + dy, 0, panel);
+      add(print('stripes', new THREE.PlaneGeometry(0.28, 0.022)), ink, gx, y + 0.128, 0.0135);
+      const bx = gx - 0.095;
+      add(new THREE.CylinderGeometry(0.034, 0.034, 0.13, 24), white, bx, y - 0.03, 0.05);
+      add(new THREE.CylinderGeometry(0.0345, 0.0345, 0.03, 24), green, bx, y + 0.02, 0.05);
+      add(new THREE.SphereGeometry(0.034, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2), green, bx, y + 0.035, 0.05);
+      add(new THREE.CylinderGeometry(0.009, 0.011, 0.022, 12), rail, bx, y + 0.077, 0.05);
+      add(new THREE.CylinderGeometry(0.018, 0.018, 0.01, 8), green, bx, y + 0.092, 0.05);
+      box(0.08, 0.014, 0.05, bx, y - 0.02, 0.0125, bezel);
+      // The mask: a soft cup with a clear valve, straps, and a hose from the bottle.
+      const mx = gx + 0.035, my = y + 0.02;
+      add(new THREE.SphereGeometry(0.046, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(0.92, 1.12, 0.95), yellow, mx, my, 0.024);
+      add(new THREE.TorusGeometry(0.044, 0.007, 10, 36).scale(0.96, 1.18, 1), cable, mx, my, 0.024);
+      add(new THREE.CylinderGeometry(0.014, 0.016, 0.014, 18).rotateX(Math.PI / 2), rail, mx, my - 0.006, 0.071);
+      for (const lean of [-0.35, 0.35]) box(0.15, 0.009, 0.003, mx, my, 0.014, orange).rotation.z = lean;
+      const tube = new THREE.CatmullRomCurve3([[bx + 0.01, y + 0.077, 0.052], [bx + 0.045, y + 0.09, 0.07], [gx - 0.01, y - 0.02, 0.074], [gx + 0.02, y - 0.065, 0.07], [mx, my - 0.045, 0.078], [mx, my - 0.012, 0.08]].map(point => new THREE.Vector3(...point)));
+      add(new THREE.TubeGeometry(tube, 48, 0.0055, 8), rail, 0, 0, 0);
+      card('mask', 0.13, 0.036, gx + 0.035, y - 0.088, 0.0135);
+      label(wall, 'OXYGEN', gx, y - 0.185, 0, 0.17);
+
+      // The medical kit: a white case in a bracket, with two latches and a carrying handle.
+      const ky = 1.58;
+      box(0.33, 0.02, 0.1, gx, ky - 0.113, 0, bezel);
+      for (const dx of [-0.158, 0.158]) box(0.012, 0.07, 0.1, gx + dx, ky - 0.068, 0, bezel);
+      soft(0.3, 0.2, 0.08, gx, ky, 0.01, white, 0.018);
+      box(0.262, 0.004, 0.003, gx, ky + 0.062, 0.0885, cable);
+      card('medkit', 0.2, 0.157, gx, ky - 0.012, 0.0908);
+      for (const dx of [-0.122, 0.122]) { box(0.024, 0.036, 0.008, gx + dx, ky + 0.056, 0.0885, green); box(0.014, 0.01, 0.004, gx + dx, ky + 0.044, 0.0965, rail); }
+      const grip = new THREE.CatmullRomCurve3([[-0.055, 0.098], [-0.05, 0.122], [0, 0.126], [0.05, 0.122], [0.055, 0.098]].map(([x, dy]) => new THREE.Vector3(gx + x, ky + dy, 0.05)));
+      add(new THREE.TubeGeometry(grip, 24, 0.007, 8), cable, 0, 0, 0);
+
       // A torch in two clips.
-      const ty = 1.5;
-      add(new THREE.CylinderGeometry(0.017, 0.017, 0.17, 14).rotateZ(Math.PI / 2), cable, gx + 0.02, ty, 0.04);
-      add(new THREE.CylinderGeometry(0.026, 0.018, 0.045, 14).rotateZ(Math.PI / 2), yellow, gx - 0.087, ty, 0.04);
-      add(new THREE.CylinderGeometry(0.022, 0.022, 0.004, 14).rotateZ(Math.PI / 2), lens, gx - 0.111, ty, 0.04);
-      for (const dx of [-0.03, 0.07]) box(0.016, 0.046, 0.05, gx + dx, ty, 0, bezel);
+      const ty = 1.37;
+      add(new THREE.CylinderGeometry(0.017, 0.017, 0.17, 18).rotateZ(Math.PI / 2), cable, gx + 0.02, ty, 0.04);
+      add(new THREE.CylinderGeometry(0.026, 0.018, 0.045, 18).rotateZ(Math.PI / 2), yellow, gx - 0.087, ty, 0.04);
+      add(new THREE.CylinderGeometry(0.022, 0.022, 0.004, 18).rotateZ(Math.PI / 2), lens, gx - 0.111, ty, 0.04);
+      for (const dx of [0, 0.085]) add(new THREE.CylinderGeometry(0.0185, 0.0185, 0.008, 18).rotateZ(Math.PI / 2), yellow, gx + dx, ty, 0.04);
+      for (const dx of [-0.03, 0.055]) box(0.016, 0.046, 0.05, gx + dx, ty, 0, bezel);
     }
   }
 
-  // The airlock door in the middle of the back wall, closed. In this group z points into the room.
+  // The airlock hatch in the middle of the back wall, closed. In this group z points into the room.
   {
     const wall = new THREE.Group();
     wall.position.z = back;
@@ -262,33 +336,115 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       const bevel = 0.008;
       return add(new THREE.ExtrudeGeometry(shape, { depth: depth - bevel, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1 }), material, 0, y, z);
     };
-    const y = 1.07;
-    plate(0.98, 2.1, 0.16, 0.06, y, 0, frame, { w: 0.82, h: 1.94, cut: 0.12 });
-    plate(0.84, 1.96, 0.12, 0.018, y, 0, cable);
-    plate(0.796, 1.916, 0.112, 0.036, y, 0, panel);
-    // Raised panels above and below the handle.
-    plate(0.62, 0.72, 0.07, 0.012, 1.58, 0.036, shell);
-    plate(0.62, 0.62, 0.07, 0.012, 0.5, 0.036, shell);
-    for (let i = 0; i < 4; i++) box(0.3, 0.008, 0.003, 0, 0.32 + i * 0.022, 0.048, cable);
-    // The porthole.
-    disc(0.19, 0.014, 0, 1.6, 0.046, bezel);
-    add(new THREE.TorusGeometry(0.145, 0.014, 10, 48), frame, 0, 1.6, 0.06);
-    disc(0.14, 0.003, 0, 1.6, 0.06, dark);
-    for (const [x, long, wide] of [[-0.035, 0.2, 0.022], [0.005, 0.22, 0.008]]) add(new THREE.PlaneGeometry(wide, long).rotateZ(-0.6), sheen, x, 1.6, 0.0635);
-    for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4; disc(0.006, 0.005, Math.cos(a) * 0.174, 1.6 + Math.sin(a) * 0.174, 0.06, rail, 6); }
-    // Lever handle, hinges, and bolts in the frame.
-    box(0.17, 0.11, 0.01, 0.27, 1.02, 0.036, bezel);
-    disc(0.03, 0.035, 0.32, 1.02, 0.046, rail, 20);
-    add(new THREE.CapsuleGeometry(0.012, 0.15, 6, 12).rotateZ(Math.PI / 2), rail, 0.25, 1.02, 0.084);
-    for (const hinge of [0.4, 1.07, 1.74]) {
-      box(0.09, 0.1, 0.012, -0.375, hinge, 0.036, bezel);
-      add(new THREE.CylinderGeometry(0.014, 0.014, 0.13, 14), rail, -0.41, hinge, 0.062);
-    }
-    for (const x of [-0.45, 0.45]) for (const at of [0.3, 0.8, 1.34, 1.84]) disc(0.007, 0.005, x, at, 0.06, rail, 6);
-    box(0.7, 0.012, 0.06, 0, 0, 0.06, rail);
-    label(wall, 'AIRLOCK', 0, 2.23, 0, 0.3);
+    // The hatch, after the station's: nearly square with round corners. A hand crank turns the ring gear
+    // round the window. The gear pushes eight rods, and each rod drives a latch at the rim.
+    {
+      const cy = 1.16, W = 0.5, H = 0.55, R = 0.27; // Half width, half height, corner radius.
+      const trace = (Kind, w, h, r) => { const path = new Kind(); path.moveTo(w - r, -h); for (const [x, y, from] of [[w - r, r - h, -0.5], [w - r, h - r, 0], [r - w, h - r, 0.5], [r - w, r - h, 1]]) path.absarc(x, y, r, from * Math.PI, (from + 0.5) * Math.PI); path.closePath(); return path; };
+      const slab = (grow, depth, z, material, hole) => {
+        const shape = trace(THREE.Shape, W + grow, H + grow, R + grow), bevel = 0.006;
+        if (hole !== undefined) shape.holes.push(trace(THREE.Path, W + hole, H + hole, R + hole));
+        return add(new THREE.ExtrudeGeometry(shape, { depth: depth - bevel, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 14 }), material, 0, cy, z);
+      };
+      // How far the rim is from the middle in a direction.
+      const reach = (angle, grow = 0) => {
+        const [w, h, r, c, s] = [W + grow, H + grow, R + grow, Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+        const flat = Math.min(w / Math.max(c, 1e-6), h / Math.max(s, 1e-6)), [x, y] = [w - r, h - r];
+        if (flat * c <= x || flat * s <= y) return flat;
+        const along = c * x + s * y;
+        return along + Math.sqrt(along * along - x * x - y * y + r * r);
+      };
+      // A part that lies along a ray from the middle: `from` and `to` are distances on it.
+      const ray = (angle, from, to, make, material, z) => {
+        const mesh = add(make(to - from), material, Math.cos(angle) * (from + to) / 2, cy + Math.sin(angle) * (from + to) / 2, z);
+        mesh.rotation.z = angle;
+        return mesh;
+      };
+      const rod = radius => length => new THREE.CylinderGeometry(radius, radius, length, 14).rotateZ(Math.PI / 2);
+      const bar = (width, depth) => length => new THREE.BoxGeometry(length, width, depth);
+      slab(0.12, 0.062, 0, frame, 0.03);
+      slab(0.045, 0.014, 0, cable);
+      slab(0.022, 0.03, 0, orange, 0.008); // The seal.
+      slab(0, 0.036, 0, panel);
+      slab(0, 0.05, 0.004, bezel, -0.03);
+      for (let i = 0; i < 28; i++) { const a = (i + 0.5) * Math.PI / 14, d = reach(a, 0.092); disc(0.007, 0.006, Math.cos(a) * d, cy + Math.sin(a) * d, 0.062, rail, 6); }
 
-    // Left of the door: a space suit on its rack.
+      // Ribs from the hub to the rim, with the rods between them.
+      const rods = [20, 65, 115, 160, 200, 245, 295, 340].map(angle => angle * Math.PI / 180);
+      for (let i = 0; i < 24; i++) { const a = (i + 0.5) * Math.PI / 12; ray(a, 0.2, reach(a, -0.034), bar(0.009, 0.013), shell, 0.0415); }
+      for (const a of rods) {
+        const rim = reach(a);
+        ray(a, 0.215, rim - 0.05, rod(0.007), rail, 0.066);
+        ray(a, 0.3, rim - 0.12, rod(0.0125), white, 0.066);
+        ray(a, 0.21, 0.25, bar(0.026, 0.02), rail, 0.068);
+        // The latch: a block on the rim, a hook over the frame, and a roller.
+        ray(a, rim - 0.085, rim - 0.012, bar(0.062, 0.036), bezel, 0.066);
+        ray(a, rim - 0.03, rim + 0.075, bar(0.034, 0.02), rail, 0.0785);
+        disc(0.013, 0.012, Math.cos(a) * (rim - 0.05), cy + Math.sin(a) * (rim - 0.05), 0.0835, cable, 16);
+      }
+
+      // The ring gear, with teeth outside and holes through its web.
+      const gear = new THREE.Shape(), teeth = 64;
+      for (let i = 0; i < teeth * 4; i++) { const a = i / (teeth * 4) * Math.PI * 2, d = i % 4 < 2 ? 0.233 : 0.224; gear[i ? 'lineTo' : 'moveTo'](Math.cos(a) * d, Math.sin(a) * d); }
+      gear.closePath();
+      gear.holes.push(new THREE.Path().absarc(0, 0, 0.166, 0, Math.PI * 2));
+      for (let i = 0; i < 16; i++) { const a = (i + 0.5) * Math.PI / 8; gear.holes.push(new THREE.Path().absarc(Math.cos(a) * 0.194, Math.sin(a) * 0.194, 0.0135, 0, Math.PI * 2)); }
+      add(new THREE.ExtrudeGeometry(gear, { depth: 0.01, bevelEnabled: false, curveSegments: 10 }), cable, 0, cy, 0.05);
+
+      // The window: two panes in a bolted ring.
+      disc(0.162, 0.05, 0, cy, 0.03, bezel, 56);
+      add(new THREE.TorusGeometry(0.122, 0.012, 12, 56), rail, 0, cy, 0.08);
+      disc(0.118, 0.003, 0, cy, 0.08, dark, 56);
+      for (const [x, long, wide] of [[-0.03, 0.17, 0.02], [0.006, 0.185, 0.007]]) add(new THREE.PlaneGeometry(wide, long).rotateZ(-0.6), sheen, x, cy, 0.0838);
+      for (let i = 0; i < 12; i++) { const a = (i + 0.5) * Math.PI / 6; disc(0.006, 0.005, Math.cos(a) * 0.147, cy + Math.sin(a) * 0.147, 0.08, rail, 6); }
+
+      // The crank: a dial that says which way to turn, a folded arm, and a grip.
+      const [kx, ky] = [0.335, cy];
+      disc(0.07, 0.034, kx, ky, 0.036, bezel, 40);
+      add(print('crank', new THREE.CircleGeometry(0.066, 40)), ink, kx, ky, 0.0712);
+      disc(0.02, 0.034, kx, ky, 0.0705, rail, 24);
+      const ax = 0.13; // Folded flat towards the rim.
+      add(new THREE.BoxGeometry(0.15, 0.022, 0.012).translate(0.065, 0, 0), rail, kx, ky, 0.103);
+      disc(0.017, 0.016, kx + ax, ky, 0.096, rail, 20);
+      disc(0.0145, 0.075, kx + ax, ky, 0.112, cable, 20);
+
+      // Labels stand on thin plates above the ribs.
+      const notice = (name, w, h, x, y) => { box(w + 0.008, h + 0.008, 0.02, x, y, 0.036, cable); add(print(name, new THREE.PlaneGeometry(w, h)), ink, x, y, 0.0572); };
+      notice('opening', 0.14, 0.1176, 0.285, cy + 0.262);
+      notice('closing', 0.14, 0.1176, -0.285, cy + 0.262);
+      notice('warning', 0.15, 0.0713, 0.29, cy - 0.25);
+      // The pressure equalization valve, closed.
+      const [vx, vy] = [-0.29, cy - 0.252];
+      disc(0.066, 0.02, vx, vy, 0.036, rail, 36);
+      add(print('valve', new THREE.CircleGeometry(0.062, 36)), ink, vx, vy, 0.0572);
+      disc(0.025, 0.036, vx, vy, 0.0565, cable, 24);
+      box(0.012, 0.056, 0.016, vx, vy, 0.0925, yellow).rotation.z = -0.8;
+      // Grab handles above and below the window.
+      for (const s of [-1, 1]) {
+        const hy = cy + s * 0.375, points = [[-0.1, 0.045], [-0.1, 0.085], [-0.082, 0.104], [0, 0.104], [0.082, 0.104], [0.1, 0.085], [0.1, 0.045]].map(([x, z]) => new THREE.Vector3(x, hy, z));
+        add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 48, 0.011, 10), yellow, 0, 0, 0);
+        for (const x of [-0.1, 0.1]) box(0.036, 0.05, 0.014, x, hy, 0.036, bezel);
+      }
+      // Hinges on the left.
+      for (const s of [-1, 1]) {
+        box(0.16, 0.05, 0.016, -0.53, cy + s * 0.08, 0.0625, bezel);
+        add(new THREE.CylinderGeometry(0.017, 0.017, 0.075, 18), rail, -0.565, cy + s * 0.08, 0.086);
+      }
+
+      // Above the hatch: lights that say closed, latched and equal pressure.
+      box(0.36, 0.1, 0.03, 0, 2.0, 0, frame);
+      add(print('status', new THREE.PlaneGeometry(0.34, 0.079)), ink, 0, 2.0, 0.0305);
+      for (const x of [-0.113, 0, 0.113]) { disc(0.013, 0.006, x, 2.013, 0.0315, bezel, 20); disc(0.0095, 0.009, x, 2.013, 0.0315, ready, 20); }
+      // Below it: a step with a warning edge.
+      box(0.96, 0.3, 0.03, 0, 0.27, 0, panel);
+      for (let i = 0; i < 5; i++) box(0.6, 0.008, 0.004, 0, 0.21 + i * 0.03, 0.03, cable);
+      box(0.9, 0.09, 0.2, 0, 0.046, 0, frame);
+      box(0.86, 0.006, 0.16, 0, 0.0935, 0.02, cable);
+      add(print('stripes', new THREE.PlaneGeometry(0.44, 0.047)), ink, -0.22, 0.05, 0.2008);
+      add(print('stripes', new THREE.PlaneGeometry(0.44, 0.047)), ink, 0.22, 0.05, 0.2008);
+    }
+
+    // Left of the hatch: a space suit on its rack.
     {
       const x = -0.99, front = 0.17;
       const at = (dx, y, dz = 0) => new THREE.Vector3(x + dx, y, front + dz);
@@ -337,7 +493,7 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       label(wall, 'SUIT 1', x, 1.965, 0.014, 0.18);
     }
 
-    // Right of the door: the chart, with the airlock's pressure panel and an air vent below.
+    // Right of the hatch: the chart, with the cabin air panel and an air vent below.
     {
       const x = 0.99, y = 1.68;
       box(CHART.w + 0.05, CHART.h + 0.05, 0.022, x, y, 0, frame);
@@ -348,14 +504,26 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       glass.userData.action = { type: 'chart' };
       meshes.chart = { glass, surface };
 
-      box(0.56, 0.26, 0.03, x, 0.84, 0, panel);
-      label(wall, 'PRESSURE', x + 0.1, 0.905, 0.03, 0.18);
-      disc(0.085, 0.014, x - 0.16, 0.84, 0.03, bezel);
-      disc(0.072, 0.002, x - 0.16, 0.84, 0.044, dark);
-      for (let i = 0; i < 9; i++) { const a = -0.7 + i * 0.57; add(new THREE.PlaneGeometry(0.004, 0.014).translate(0, 0.06, 0).rotateZ(Math.PI / 2 - a), i > 6 ? orange : white, x - 0.16, 0.84, 0.0465); }
-      add(new THREE.PlaneGeometry(0.005, 0.055).translate(0, 0.024, 0).rotateZ(-0.35), lit, x - 0.16, 0.84, 0.047);
-      disc(0.01, 0.006, x - 0.16, 0.84, 0.046, rail, 16);
-      for (const dx of [0.02, 0.1, 0.18]) { disc(0.024, 0.01, x + dx, 0.815, 0.03, bezel, 20); disc(0.016, 0.016, x + dx, 0.815, 0.03, dx > 0.15 ? red : rail, 20); }
+      // Cabin air: a large pressure gauge, four small ones, and the alarm lights.
+      const py = 0.97, face = 0.03;
+      box(0.58, 0.49, face, x, py, 0, panel);
+      box(0.552, 0.462, 0.003, x, py, face, shell);
+      for (const dx of [-0.278, 0.278]) for (const dy of [-0.233, 0.233]) disc(0.006, 0.006, x + dx, py + dy, face, rail, 6);
+      label(wall, 'CABIN AIR', x, py + 0.197, face + 0.003, 0.18);
+      for (const [name, dx, dy, radius] of [['pressure', -0.145, 0.03, 0.115], ['oxygen', 0.065, 0.094, 0.056], ['carbon', 0.198, 0.094, 0.056], ['temperature', 0.065, -0.037, 0.056], ['humidity', 0.198, -0.037, 0.056]]) {
+        const [cx, cy, z] = [x + dx, py + dy, face + 0.003], thick = radius > 0.1 ? 0.004 : 0.0028;
+        disc(radius + 0.008, 0.012, cx, cy, z, bezel, 48);
+        add(new THREE.TorusGeometry(radius + 0.001, 0.0045, 10, 48), rail, cx, cy, z + 0.012);
+        add(print(name, new THREE.CircleGeometry(radius - 0.002, 48)), ink, cx, cy, z + 0.0128);
+        add(new THREE.PlaneGeometry(radius * 0.86, thick).translate(radius * 0.28, 0, 0).rotateZ(needleAngle(name)), lit, cx, cy, z + 0.0145);
+        disc(radius * 0.09, 0.006, cx, cy, z + 0.0128, rail, 20);
+      }
+      for (let i = 0; i < 5; i++) {
+        const cx = x + (i - 2) * 0.105;
+        box(0.1, 0.056, 0.006, cx, py - 0.17, face + 0.003, cable);
+        box(0.088, 0.044, 0.014, cx, py - 0.17, face + 0.003, bezel);
+        add(print('alarms', new THREE.PlaneGeometry(0.084, 0.0425), [i / 5, (i + 1) / 5]), ink, cx, py - 0.17, face + 0.0177);
+      }
       box(0.56, 0.42, 0.02, x, 0.42, 0, frame);
       box(0.5, 0.36, 0.004, x, 0.42, 0.02, cable);
       for (let i = 0; i < 9; i++) { const mesh = box(0.49, 0.026, 0.006, x, 0.26 + i * 0.04, 0.026, panel); mesh.rotation.x = 0.5; }
