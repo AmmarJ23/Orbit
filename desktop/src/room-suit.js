@@ -1,6 +1,6 @@
 // The space suit on its rack. It takes its shape from two films: the cloth, the hard chest yoke, the wide
-// neck ring and the chest module from Interstellar, and the slim fit, the orange panels, the helmet lamp,
-// the sun visor and the wrist computer from The Martian.
+// neck ring and the chest module from Interstellar, and the slim fit, the coloured panels, the helmet lamp,
+// the sun visor and the wrist computer from The Martian. The boots follow the Apollo overshoes.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -157,12 +157,46 @@ function skin(surface, { from = -FRONT, to = FRONT * 3, top = 0, bottom = 1, off
   return geometry;
 }
 
+// A foot as a surface: outlines stacked from the floor to the ankle. Each row is [height, toe, heel, widest place,
+// half width, roundness]. `ribbed` gives the same surface with upright ribs round the toe.
+function boot(s) {
+  const rows = [
+    [0.145, 0.182, -0.08, 0.055, 0.0535, 0.8], [0.175, 0.184, -0.081, 0.055, 0.055, 0.8], [0.197, 0.18, -0.08, 0.05, 0.055, 0.82], [0.212, 0.167, -0.078, 0.04, 0.054, 0.85],
+    [0.222, 0.146, -0.0755, 0.028, 0.0525, 0.88], [0.231, 0.118, -0.073, 0.014, 0.0515, 0.92], [0.241, 0.088, -0.071, 0.002, 0.0505, 0.96], [0.253, 0.063, -0.069, -0.007, 0.05, 1], [0.268, 0.047, -0.066, -0.01, 0.0485, 1], [0.29, 0.042, -0.064, -0.01, 0.047, 1],
+  ];
+  const row = y => {
+    let i = 0; while (i < rows.length - 2 && y > rows[i + 1][0]) i++;
+    const [p, a, b, q] = [rows[Math.max(0, i - 1)], rows[i], rows[i + 1], rows[Math.min(rows.length - 1, i + 2)]], t = THREE.MathUtils.clamp((y - a[0]) / (b[0] - a[0]), 0, 1), wide = b[0] - a[0];
+    return a.map((from, n) => {
+      const m = i ? (b[n] - p[n]) / (b[0] - p[0]) * wide : b[n] - from, k = q === b ? b[n] - from : (q[n] - from) / (q[0] - a[0]) * wide;
+      return from + t * (m + t * (3 * (b[n] - from) - 2 * m - k + t * (m + k - 2 * (b[n] - from))));
+    });
+  };
+  const turn = s * 0.12, smooth = THREE.MathUtils.smoothstep;
+  const surface = (angle, t, off = 0) => {
+    const [, toe, heel, middle, wide, power] = row(-t), c = -Math.cos(angle), f = Math.sin(angle), low = 1 - smooth(-t, 0.21, 0.255);
+    const z = middle + Math.sign(f) * Math.abs(f) ** power * ((f > 0 ? toe - middle : middle - heel) + off);
+    // The heel is narrower than the ball, and the toes lean to the inside.
+    const x = Math.sign(c) * Math.abs(c) ** power * (wide * (1 - 0.13 * low * (1 - smooth(z, -0.05, 0.055))) + off) - s * 0.007 * low * smooth(z, 0.04, 0.17);
+    return V(s * 0.106 + x * Math.cos(turn) + z * Math.sin(turn), -t, z * Math.cos(turn) - x * Math.sin(turn));
+  };
+  // The ribs are 11 mm apart along the outline, measured from the tip of the toe. They end under a plain edge.
+  const count = 400, reach = 1.5, along = [0];
+  for (let i = 1; i <= count; i++) along.push(along[i - 1] + surface(FRONT + reach * i / count, -0.17).distanceTo(surface(FRONT + reach * (i - 1) / count, -0.17)));
+  const ribbed = rim => (angle, t, off = 0) => {
+    const away = Math.abs(angle - FRONT), far = along[Math.min(count, Math.round(away / reach * count))];
+    return surface(angle, t, off + (off > 0 ? 0.0021 * smooth(Math.cos(far / 0.011 * Math.PI * 2), -0.3, 0.3) * (1 - smooth(away, 1.1, 1.4)) * (1 - smooth(-t, rim(angle) - 0.013, rim(angle) - 0.009)) : 0));
+  };
+  return Object.assign(surface, { ribbed });
+}
+
 // `place` adds a geometry in the suit's own space: x from its middle, y from the floor, z from its middle.
-export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen, lit, amber, ink, print }) {
+export function buildSuit(put, { rail, bezel, cable, dark, sheen, lit, amber, ink, print }) {
   const cloth = new THREE.MeshStandardMaterial({ color: 0x74767a, roughness: 0.95, metalness: 0, vertexColors: true });
   const hard = new THREE.MeshStandardMaterial({ color: 0x85878c, roughness: 0.6, metalness: 0.05, vertexColors: true });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.85, metalness: 0, vertexColors: true });
-  const orange = Object.assign(paint.clone(), { vertexColors: true });
+  const blue = new THREE.MeshStandardMaterial({ color: 0x3f7ec2, roughness: 0.7, metalness: 0.05, vertexColors: true });
+  const galosh = new THREE.MeshStandardMaterial({ color: 0x33435f, roughness: 0.85, metalness: 0, vertexColors: true });
   const waiting = [], place = (geometry, material) => { material.vertexColors ? waiting.push([geometry, material]) : put(geometry, material); };
   const gold = new THREE.MeshBasicMaterial({ color: 0x5e3f17 });
   const glint = new THREE.MeshBasicMaterial({ color: 0x8f6a35 });
@@ -205,7 +239,7 @@ export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen,
   const yokeEdge = a => levels.yoke[0] + (levels.yoke[1] - levels.yoke[0]) * step(away(a), 0.32, 0.52) + (levels.yoke[2] - levels.yoke[1]) * step(away(a), 0.85, 1.1);
   // A soft shadow under an edge: dark at the edge, gone after `reach`.
   const under = (t, edge, reach, depth = 0.5) => t < edge ? 1 : 1 - depth * (1 - step(t, edge, edge + reach));
-  // One mesh for the trunk, the shoulders and the hips. It ends under the orange bands on the arms and the
+  // One mesh for the trunk, the shoulders and the hips. It ends under the blue bands on the arms and the
   // thighs, where the skins of the limbs start.
   const CUT = { arm: 0.45, leg: 0.355 };
   const ends = [...arms.map(limb => [limb, CUT.arm]), ...legs.map(limb => [limb, CUT.leg])].map(([limb, t]) => ({ limb, from: limb.point(t), way: limb.point(t + 0.01).sub(limb.point(t)).normalize() }));
@@ -227,11 +261,11 @@ export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen,
   for (const s of [-1, 1]) {
     const span = (near, far) => s < 0 ? { from: FRONT - far, to: FRONT - near } : { from: FRONT + near, to: FRONT + far };
     // Straps over the shoulders, with a buckle on each. The collar holds their upper ends.
-    place(skin(trunk, { ...span(0.66, 0.86), top: level(1.507), bottom: level(1.412), off: 0.0175, across: 8, down: 12 }), orange);
+    place(skin(trunk, { ...span(0.66, 0.86), top: level(1.507), bottom: level(1.412), off: 0.0175, across: 8, down: 12 }), blue);
     mount(trunk, FRONT + s * 0.76, level(1.426), 0.0205, pad(0.04, 0.015, 0.007, 0.003), rail);
     for (const y of [1.352, 1.343]) mount(trunk, FRONT + s * 0.17, level(y), 0.0145, pad(0.034, 0.004, 0.003, 0.001), cable);
-    // Orange panels down the sides of the body.
-    place(skin(trunk, { ...span(0.56, 0.76), top: a => yokeEdge(a) + 0.02, bottom: level(1.112), off: 0.005, across: 8, down: 18, shade: (a, t) => under(t, yokeEdge(a), levels.reach, 0.4) }), orange);
+    // Blue panels down the sides of the body.
+    place(skin(trunk, { ...span(0.56, 0.76), top: a => yokeEdge(a) + 0.02, bottom: level(1.112), off: 0.005, across: 8, down: 18, shade: (a, t) => under(t, yokeEdge(a), levels.reach, 0.4) }), blue);
     // Hoses from the chest to the pack on the back.
     hose(0.0085, rubber, [s * 0.052, 1.225, 0.128], [s * 0.088, 1.205, 0.142], [s * 0.135, 1.185, 0.122], [s * 0.172, 1.2, 0.05], [s * 0.15, 1.23, -0.06]);
     between(V(s * 0.04, 1.23, 0.124), V(s * 0.064, 1.219, 0.133), long => new THREE.CylinderGeometry(0.0125, 0.0125, long, 14), rail);
@@ -243,7 +277,7 @@ export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen,
   module(0, 0, 0.0255, pad(0.066, 0.082, 0.006, 0.002), cable);
   module(0.015, 0.02, 0.031, button(0.0125, 0.01), rail);
   module(0.015, 0.02, 0.0368, button(0.0095, 0.003), dark);
-  module(-0.017, 0.02, 0.031, button(0.009, 0.012), orange);
+  module(-0.017, 0.02, 0.031, button(0.009, 0.012), blue);
   for (const [dx, colour] of [[-0.018, amber], [0, rail], [0.018, rail]]) module(dx, -0.02, 0.03, pad(0.011, 0.02, 0.008, 0.002), colour);
   // A mission patch and a name tag on the yoke.
   mount(trunk, FRONT + 0.33, level(1.425), 0.0145, print('patch', new THREE.CircleGeometry(0.023, 36)), ink);
@@ -284,9 +318,9 @@ export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen,
   opening(1.2, 0.27, 0.9, 0.006, bezel); opening(1.11, 0.305, 0.865, 0.0085, dark); opening(1.09, 0.315, 0.855, 0.0115, gold, -0.35);
   place(skin(helmet, { from: FRONT + 0.36, to: FRONT + 0.62, top: a => 0.4 + (a - FRONT - 0.36) * 0.06, bottom: a => 0.422 + (a - FRONT - 0.36) * 0.06, off: 0.013, across: 6, down: 4 }), glint);
   place(skin(helmet, { from: FRONT - 0.62, to: FRONT - 0.5, top: a => 0.57 + (a - FRONT + 0.56) * 0.2, bottom: 0.78, off: 0.0105, across: 5, down: 10 }), sheen);
-  // The orange line over the crown, and the pivots.
+  // The blue line over the crown, and the pivots.
   for (const s of [-1, 1]) {
-    place(skin(helmet, { from: FRONT + s * 0.06 - 0.05, to: FRONT + s * 0.06 + 0.05, top: 0.02, bottom: 0.255, off: 0.0025, across: 4, down: 14 }), orange);
+    place(skin(helmet, { from: FRONT + s * 0.06 - 0.05, to: FRONT + s * 0.06 + 0.05, top: 0.02, bottom: 0.255, off: 0.0025, across: 4, down: 14 }), blue);
     between(V(s * 0.12, 1.682, 0.008), V(s * 0.1365, 1.682, 0.008), long => new THREE.CylinderGeometry(s > 0 ? 0.03 : 0.0255, s > 0 ? 0.034 : 0.029, long, 32), bezel);
     between(V(s * 0.134, 1.682, 0.008), V(s * 0.139, 1.682, 0.008), long => new THREE.CylinderGeometry(0.0125, 0.0135, long, 24), rail);
   }
@@ -312,10 +346,10 @@ export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen,
     place(skin(arms[side], { top: 0.425, across: 26, down: 48, shade: (a, t) => under(t, 0.465, 0.035, 0.35) * under(1 - t, 0.075, 0.04, 0.45) }), cloth);
     place(skin(arm, { ...facing(outer, 2), top: 0.168, bottom: 0.186, off: 0.0045, across: 36, down: 3 }), rubber);
     place(skin(arm, { ...facing(outer, 1.15), top: 0.2, bottom: a => 0.37 - 0.05 * (Math.abs(a - outer) / 1.15) ** 2, off: 0.009, across: 14, down: 12 }), hard);
-    place(skin(arm, { top: 0.418, bottom: 0.465, off: 0.004, across: 36, down: 4 }), orange);
+    place(skin(arm, { top: 0.418, bottom: 0.465, off: 0.004, across: 36, down: 4 }), blue);
     place(skin(arm.plain, { ...facing(outer - s * 0.5, 0.75), top: 0.565, bottom: 0.665, off: 0.011, across: 12, down: 8 }), hard);
     place(skin(arm, { top: 0.925, bottom: 0.965, off: 0.008, across: 30, down: 3 }), rail);
-    place(skin(arm, { top: 0.965, bottom: 0.995, off: 0.005, across: 30, down: 3 }), orange);
+    place(skin(arm, { top: 0.965, bottom: 0.995, off: 0.005, across: 30, down: 3 }), blue);
     if (s > 0) {
       // The wrist computer.
       place(skin(arm, { top: 0.79, bottom: 0.84, off: 0.004, across: 24, down: 3 }), rubber);
@@ -337,22 +371,23 @@ export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen,
     const leg = joined(legs[side], whole);
     place(skin(legs[side], { top: 0.33, across: 28, down: 60, shade: (a, t) => under(t, 0.367, 0.03, 0.35) * (1 - (1 - under(t, 0.6, 0.04, 0.4)) * (1 - step(away(a), 0.8, 1.1))) * under(1 - t, 0.2, 0.05, 0.5) }), cloth);
     place(skin(leg.plain, { ...facing(FRONT, 1), top: a => 0.475 + 0.02 * away(a) ** 2, bottom: a => 0.61 - 0.03 * away(a) ** 2, off: 0.012, across: 14, down: 12 }), hard);
-    place(skin(leg, { top: 0.325, bottom: 0.367, off: 0.004, across: 36, down: 4 }), orange);
+    place(skin(leg, { top: 0.325, bottom: 0.367, off: 0.004, across: 36, down: 4 }), blue);
     // A pocket on the thigh, held by a strap.
     mount(leg, outer - s * 0.45, 0.235, 0.004, pad(0.078, 0.112, 0.022, 0.008), cloth);
     mount(leg, outer - s * 0.45, 0.2, 0.0165, pad(0.08, 0.036, 0.005, 0.002), hard);
     mount(leg, outer - s * 0.45, 0.213, 0.0205, pad(0.014, 0.012, 0.004, 0.0015), rail);
-    // The boot: a shaft with two straps, a shaped foot, and a sole with treads.
-    place(skin(leg, { top: a => 0.79 + 0.02 * Math.cos(a - FRONT), bottom: 1, off: 0.009, across: 28, down: 12 }), hard);
-    for (const t of [0.855, 0.93]) { place(skin(leg, { top: t, bottom: t + 0.025, off: 0.013, across: 28, down: 3 }), rubber); mount(leg, FRONT + s * 0.35, t + 0.0125, 0.0145, pad(0.018, 0.02, 0.006, 0.002), rail); }
-    const profile = (points, wide, bevel, material) => {
-      const shape = new THREE.Shape(); shape.moveTo(...points[0]); for (const point of points.slice(1)) point.length === 2 ? shape.lineTo(...point) : shape.quadraticCurveTo(...point); shape.closePath();
-      place(new THREE.ExtrudeGeometry(shape, { depth: wide - bevel * 2, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 4, curveSegments: 10 }).translate(0, 0, -(wide - bevel * 2) / 2).rotateY(-FRONT).rotateY(s * 0.12).translate(s * 0.106, 0, 0), material);
-    };
-    profile([[-0.077, 0.166], [0.12, 0.166], [0.168, 0.166, 0.165, 0.195], [0.158, 0.228, 0.105, 0.238], [0.066, 0.25, 0.046, 0.268], [-0.052, 0.268], [-0.084, 0.25, -0.077, 0.166]], 0.106, 0.026, hard);
-    place(new THREE.SphereGeometry(1, 24, 16).scale(0.0525, 0.045, 0.061).translate(s * 0.104, 0.256, -0.01), hard);
-    profile([[0.108, 0.17], [0.15, 0.17], [0.173, 0.172, 0.17, 0.196], [0.164, 0.215, 0.13, 0.221]], 0.1, 0.012, rubber);
-    profile([[-0.084, 0.1465], [0.15, 0.1465], [0.182, 0.15, 0.178, 0.176], [-0.086, 0.176]], 0.112, 0.004, rubber);
+    // The boot: a soft shaft and upper in a rubber galosh with ribs round the toe, a pad on the instep, and a
+    // strap from the heel over the instep. Its place along the surface is the height, counted down from the floor.
+    place(skin(leg, { top: a => 0.79 + 0.02 * Math.cos(a - FRONT), bottom: 0.968, off: 0.009, across: 28, down: 12 }), cloth);
+    place(skin(leg, { top: 0.835, bottom: 0.862, off: 0.013, across: 28, down: 3 }), rubber);
+    mount(leg, FRONT + s * 0.35, 0.8485, 0.0145, pad(0.018, 0.022, 0.006, 0.002), rail);
+    const foot = boot(s), rim = a => 0.184 + 0.03 * (1 - step(away(a), 0.75, 1.5)), strap = a => 0.26 - 0.062 * step(away(a), 0.35, 2.7), half = a => 0.0055 + 0.002 * step(away(a), 0.5, 1.4);
+    place(skin(foot, { top: -0.286, bottom: -0.15, across: 60, down: 40, shade: (a, t) => 1 - 0.4 * (1 - step(-t - rim(a), 0, 0.018)) }), cloth);
+    place(skin(foot.ribbed(rim), { top: a => -rim(a), bottom: -0.153, off: 0.005, across: 300, down: 20 }), galosh);
+    place(skin(foot, { top: -0.1615, bottom: -0.1465, off: 0.0105, across: 80, down: 4 }), galosh);
+    place(skin(foot, { ...facing(FRONT, 0.6), top: -0.249, bottom: -0.2235, off: 0.0055, across: 14, down: 12 }), hard);
+    place(skin(foot, { top: a => -strap(a) - half(a), bottom: a => -strap(a) + half(a), off: 0.0068, across: 72, down: 4 }), rubber);
+    mount(foot, FRONT + (outer - FRONT) * 0.72, -strap(FRONT + 0.72 * (outer - FRONT)), 0.0078, pad(0.022, 0.02, 0.005, 0.002), rail);
   }
 
   // The room's lamps cast no shadows, so the suit carries its own: each point is darker where the other

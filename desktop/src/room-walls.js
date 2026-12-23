@@ -615,7 +615,7 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
         disc(radius + 0.004, 0.018, x + dx, y, 0.034, dark, 20);
         add(new THREE.CylinderGeometry(radius + 0.004, radius + 0.004, 0.024, 20).rotateZ(Math.PI / 2), rail, x + 0.16, end, 0.065);
       }
-      buildSuit((geometry, material) => add(geometry, material, x, 0, front), { rail, bezel, cable, orange, dark, sheen, lit, amber, ink, print });
+      buildSuit((geometry, material) => add(geometry, material, x, 0, front), { rail, bezel, cable, dark, sheen, lit, amber, ink, print });
       // The stand, with a plate under each boot.
       box(0.5, 0.03, 0.36, x, 0.1, 0.01, frame);
       for (const side of [-1, 1]) box(0.15, 0.03, 0.3, x + side * 0.112, 0.13, front - 0.11, cable);
