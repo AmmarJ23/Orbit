@@ -696,10 +696,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   launchUnit.add(launchButtonBox, launchButton);
   const launchState = { flash: 0, notice: null };
 
-  const fill = new THREE.PointLight(0xc4d8ff, 1.6, 0.42, 1);
-  fill.position.set(0, 2.1 * S, 0.3 * S);
-  const glow = new THREE.PointLight(CLAUDE, 0.18, 0.16, 1);
-  glow.position.set(0, 0.6 * S, -0.7 * S);
+  // Room light. Neither lamp is modelled, so both stay well away from every surface: up close, a point
+  // light leaves a bright spot that seems to come from nowhere.
+  const fill = new THREE.PointLight(0xc4d8ff, 1.4, 0.46, 1);
+  fill.position.set(0, 1.45 * S, 0.55 * S);
+  const glow = new THREE.PointLight(CLAUDE, 0.2, 0.2, 1);
+  glow.position.set(0, 1.15 * S, -0.35 * S);
   room.add(fill, glow);
 
   // Place the module just off the station on the side that faces the system, the canopy aimed at
