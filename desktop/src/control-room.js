@@ -1,6 +1,6 @@
 // The agent control room: a cockpit module beside the station that you sit in. A wide faceted
 // canopy wraps the front and climbs to the ceiling, so the system fills the view. Below it, a
-// curved dash holds the terminals: status screens for the sessions, a planet screen fed by a
+// curved deck holds the terminals: status screens for the sessions, a planet screen fed by a
 // camera that tracks one planet, and a launch terminal for that planet. The type and colours
 // follow the Claude Code CLI. Drag to look around, scroll or pinch to zoom. See DISCUSSION.md, "Agents".
 import * as THREE from 'three';
@@ -21,7 +21,7 @@ const REST_PITCH = deg(-4); // Seated view: screens low, canopy above.
 const CORE_ELEVATION = deg(15); // The core sits this far above the horizon, in the canopy.
 const CEILING = 2.45;
 const SILL = { r: 1.6, y: 1.32 };
-// The console: one curved band of screens on the dash, edge to edge. The planet screen is the
+// The console: one curved band of screens on a deck, edge to edge. The planet screen is the
 // centre facet; status screens fill the facets either side, nearest the centre first.
 const CONSOLE = { r: 1.32, y: 1.16, h: 0.46, tilt: deg(-10), facet: deg(25) };
 const PLANET = { w: 0.82, h: CONSOLE.h, tex: [1024, 574] };
@@ -110,15 +110,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   body.scale.setScalar(S);
   room.add(body);
 
-  // Materials: dark gunmetal shell, lighter panel trim, carbon weave on the dash, grating underfoot.
-  const carbon = canvasTexture(64, 64, (g, w) => {
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-      const across = (x + y) % 2 === 0;
-      const gradient = across ? g.createLinearGradient(x * 8, 0, x * 8 + 8, 0) : g.createLinearGradient(0, y * 8, 0, y * 8 + 8);
-      gradient.addColorStop(0, '#161b23'); gradient.addColorStop(0.5, '#2a313d'); gradient.addColorStop(1, '#161b23');
-      g.fillStyle = gradient; g.fillRect(x * 8, y * 8, 8, 8);
-    }
-  }, { repeat: [6, 2] });
+  // Materials: dark gunmetal shell, lighter panel trim, grating underfoot.
   const grating = canvasTexture(128, 128, (g, w) => {
     g.fillStyle = '#121822'; g.fillRect(0, 0, w, w);
     g.strokeStyle = '#2b3546'; g.lineWidth = 4;
@@ -127,7 +119,6 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const shell = new THREE.MeshStandardMaterial({ color: 0x1c2433, roughness: 0.75, metalness: 0.55, flatShading: true });
   const panel = new THREE.MeshStandardMaterial({ color: 0x2a3344, roughness: 0.6, metalness: 0.5, flatShading: true });
   const frame = new THREE.MeshStandardMaterial({ color: 0x232b39, roughness: 0.5, metalness: 0.75, flatShading: true });
-  const dash = new THREE.MeshStandardMaterial({ color: 0xffffff, map: carbon, roughness: 0.45, metalness: 0.4 });
   const floor = new THREE.MeshStandardMaterial({ color: 0xffffff, map: grating, roughness: 0.9, metalness: 0.4 });
   const bezel = new THREE.MeshStandardMaterial({ color: 0x3a4354, roughness: 0.5, metalness: 0.6 });
   const rail = new THREE.MeshStandardMaterial({ color: 0x8e98aa, roughness: 0.4, metalness: 0.8 });
@@ -276,23 +267,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   glassGeometry.setAttribute('position', new THREE.Float32BufferAttribute(glass, 3));
   body.add(new THREE.Mesh(glassGeometry, new THREE.MeshBasicMaterial({ color: 0x9cc8ff, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false })));
 
-  // Dash: a carbon top, a glare shield up to the sill and a fascia down to the floor, with an
-  // ambient strip under the front lip.
-  // Each piece of the top is a wedge that meets its neighbours edge to edge: pieces that overlap in one
-  // plane flicker. The weave keeps its size across the wedge.
-  const wedge = new THREE.BoxGeometry(1, 0.05, 0.66);
-  for (let i = 0, { position, uv } = wedge.attributes, slope = Math.tan(deg(5)); i < position.count; i++) {
-    const x = Math.sign(position.getX(i)) * (1.33 - position.getZ(i)) * slope;
-    position.setX(i, x);
-    if (!wedge.attributes.normal.getX(i)) uv.setX(i, x / (2 * 1.66 * slope) + 0.5);
-  }
-  for (let az = -95; az <= 95; az += 10) {
-    const a = deg(az);
-    arcBox(a, 1.33, 0.82, 1, 0.05, 0.66, dash).geometry = wedge;
-    arcBox(a, 1.63, 1.07, 2 * 1.63 * Math.sin(deg(5)) + 0.02, 0.5, 0.05, shell);
-    arcBox(a, 1.0, 0.4, 2 * 1.0 * Math.sin(deg(5)) + 0.02, 0.8, 0.05, shell);
-    arcBox(a, 0.985, 0.785, 2 * 1.0 * Math.sin(deg(5)) + 0.02, 0.014, 0.014, led);
-  }
+  // A glare shield behind the console, up to the sill. The deck in front of it comes with the console.
+  for (let az = -95; az <= 95; az += 10) arcBox(deg(az), 1.63, 1.055, 2 * 1.63 * Math.sin(deg(5)) + 0.02, 0.53, 0.05, shell);
 
   // The settings panels, airliner style: room-controls.js builds the hardware and room-settings.js
   // says which setting is where. The overhead panel hangs in front of the seat and leans towards it,
@@ -389,39 +365,44 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     geometry.computeVertexNormals();
     body.add(new THREE.Mesh(geometry, material));
   };
+  // A wall between two points on the floor, seen from the seat: x runs along it to the right, y goes up
+  // and z comes towards the seat.
+  const wallBetween = (a, b) => {
+    const wall = new THREE.Group(), along = b.clone().sub(a).normalize();
+    wall.position.copy(a).add(b).multiplyScalar(0.5);
+    wall.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, UP, along.clone().cross(UP)));
+    body.add(wall);
+    return wall;
+  };
+  // A metal cover in the style of the lockers, on such a wall: a bevelled frame, screws and vents.
+  const hollow = new THREE.MeshBasicMaterial({ color: 0x070b14 }); // The slots stay dark in any light.
+  const cover = (parent, x, w, vents, y = 0.345, h = 0.505) => {
+    box(w + 0.01, h + 0.01, 0.003, x, y, 0.0015, cable, parent);
+    const rim = new THREE.Mesh(doorFrame(w, h, 0.0155), panel);
+    rim.position.set(x, y, 0.002);
+    parent.add(rim);
+    box(w - 0.05, h - 0.05, 0.008, x, y, 0.007, shell, parent);
+    for (const dx of [-1, 1]) for (const dy of [-1, 0, 1]) {
+      const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0036, 0.0036, 0.002, 6).rotateX(Math.PI / 2), rail);
+      screw.position.set(x + dx * (w / 2 - 0.015), y + dy * (h / 2 - 0.015), 0.0183);
+      parent.add(screw);
+    }
+    // Vents have upright slots: the seat looks down on them, and a hood would hide a level slot.
+    const slots = Math.round(w * 0.55 / 0.02);
+    for (const up of vents) {
+      box(slots * 0.02 + 0.012, 0.092, 0.003, x, y + up, 0.0125, panel, parent);
+      for (let i = 0; i < slots; i++) box(0.009, 0.072, 0.001, x + (i - (slots - 1) / 2) * 0.02, y + up, 0.0145, hollow, parent);
+    }
+  };
   {
     // The front under the edge by the seat, in the style of the lockers: covers with bevelled frames,
     // screws and vents, over a dark strip at the floor. It is set back to leave room for the covers.
     const BACKSET = 0.035;
     const [wall, foot] = [round(inner(BACKSET, DESK.y - 0.004)), round(inner(BACKSET, 0))];
-    const hollow = new THREE.MeshBasicMaterial({ color: 0x070b14 }); // The slots stay dark in any light.
-    const cover = (parent, x, w, vents) => {
-      const [h, y] = [0.505, 0.345];
-      box(w + 0.01, h + 0.01, 0.003, x, y, 0.0015, cable, parent);
-      const rim = new THREE.Mesh(doorFrame(w, h, 0.0155), panel);
-      rim.position.set(x, y, 0.002);
-      parent.add(rim);
-      box(w - 0.05, h - 0.05, 0.008, x, y, 0.007, shell, parent);
-      for (const dx of [-1, 1]) for (const dy of [-1, 0, 1]) {
-        const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0036, 0.0036, 0.002, 6).rotateX(Math.PI / 2), rail);
-        screw.position.set(x + dx * (w / 2 - 0.015), y + dy * (h / 2 - 0.015), 0.0183);
-        parent.add(screw);
-      }
-      // Vents have upright slots: the seat looks down on them, and a hood would hide a level slot.
-      const slots = Math.round(w * 0.55 / 0.02);
-      for (const up of vents) {
-        box(slots * 0.02 + 0.012, 0.092, 0.003, x, y + up, 0.0125, panel, parent);
-        for (let i = 0; i < slots; i++) box(0.009, 0.072, 0.001, x + (i - (slots - 1) / 2) * 0.02, y + up, 0.0145, hollow, parent);
-      }
-    };
     const seat = new THREE.Vector3(0, 0.3, 0), away = point => point.clone().multiplyScalar(3).setY(0.3);
     for (let i = 0; i < 5; i++) {
       sheet([wall[i], wall[i + 1], foot[i + 1], foot[i]], seat, shell);
-      // The covers stand on the wall: x runs along it to the right and z towards the seat.
-      const side = new THREE.Group(), along = foot[i + 1].clone().sub(foot[i]), wide = along.length();
-      side.position.copy(foot[i]).add(foot[i + 1]).multiplyScalar(0.5);
-      side.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along.normalize(), UP, along.clone().cross(UP)));
-      body.add(side);
+      const side = wallBetween(foot[i], foot[i + 1]), wide = foot[i].distanceTo(foot[i + 1]);
       box(wide - 0.006, 0.076, 0.006, 0, 0.038, 0.003, cable, side);
       if (i === 2) for (const x of [-1, 1]) cover(side, x * 0.19, 0.366, [-0.155]);
       else if (i === 1 || i === 3) cover(side, 0, 0.262, [-0.155, 0.155]);
@@ -500,7 +481,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     texture.anisotropy = 4;
     return { canvas, ctx: canvas.getContext('2d'), texture };
   };
-  // The console: one continuous band of glass round the dash. Every screen edge lies on shared
+  // The console: one continuous band of glass round the deck. Every screen edge lies on shared
   // circles, a lower one and a higher one set further back (the tilt), so neighbours share their
   // edges exactly. Under the glass, in the same tilted plane, runs a bezel strip in the panels'
   // style: a stencilled name, soft keys and a state lamp for each screen. One hood above and one
@@ -593,8 +574,10 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     // Canvas screens skip tone mapping so the text stays bright; the planet feed keeps it.
     const glassMesh = new THREE.Mesh(span(a, b), new THREE.MeshBasicMaterial({ map: drawn.texture, toneMapped: Boolean(map), side: THREE.DoubleSide }));
     body.add(glassMesh);
-    const spill = glowSpill(0x79bfff);
-    spill.position.copy(foot((a + b) / 2, 0.12)).setY(CONSOLE.y - CONSOLE.h / 2 - STRIP.h - 0.03);
+    // The screen's glow lies on the deck: a sprite would be cut off where it meets the deck.
+    const spill = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTexture, color: 0x79bfff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    spill.position.copy(at((a + b) / 2, 1.19, 0.8005));
+    spill.rotation.y = -(a + b) / 2;
     body.add(spill);
     return { glass: glassMesh, ...drawn, spill };
   }
@@ -626,6 +609,56 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   shellGeometry.computeVertexNormals();
   body.add(new THREE.Mesh(shellGeometry, housing));
   for (const az of edges.slice(1, -1)) beam(foot(az, 0.004), high(az, 0.004), 0.01, frame);
+
+  // The deck that carries the console, down to the floor. It has the console's facets, so everything
+  // that holds a screen is at the screen's edges: a clamp on the deck, and a rib under it. The screens
+  // stand a little above the deck, and their cables go down through it.
+  {
+    const DECK = { y: 0.8, front: 1.05, back: 1.66, wall: 1.15, thick: 0.045 };
+    const ends = [edges[0] - deg(8), ...edges, edges.at(-1) + deg(8)];
+    const line = (radius, y) => ends.map(az => at(az, radius, y));
+    const [front, back, top, floorLine] = [line(DECK.front, DECK.y - 0.0025), line(DECK.back, DECK.y - 0.0025), line(DECK.wall, DECK.y - 0.03), line(DECK.wall, 0)];
+    bar(line(DECK.front, DECK.y - DECK.thick / 2), UP, DECK.thick, 0.024, bezel, 0.006);
+    bar(line(DECK.front, DECK.y - DECK.thick - 0.008), UP, 0.01, 0.008, led);
+    const above = new THREE.Vector3(0, 5, 0), seat = new THREE.Vector3(0, 0.4, 0);
+    // A rib: a post up the wall and an arm out to the deck's front edge, with a hole to save weight.
+    const under = DECK.y - DECK.thick;
+    const profile = new THREE.Shape([[-0.02, 0], [0.028, 0], [0.028, under - 0.18], [0.086, under - 0.03], [0.086, under], [-0.02, under]].map(([x, y]) => new THREE.Vector2(x, y)));
+    profile.holes.push(new THREE.Path().absarc(0.036, under - 0.045, 0.016, 0, Math.PI * 2, true));
+    const rib = new THREE.ExtrudeGeometry(profile, { depth: 0.024, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 1, curveSegments: 10 }).rotateY(-Math.PI / 2).translate(0.012, 0, 0);
+    for (let i = 0; i < ends.length - 1; i++) {
+      sheet([front[i], front[i + 1], back[i + 1], back[i]], above, panel);
+      sheet([top[i], top[i + 1], floorLine[i + 1], floorLine[i]], seat, shell);
+      if (!i || i === ends.length - 2) continue; // No screen stands on the end pieces.
+      const wall = wallBetween(floorLine[i], floorLine[i + 1]), wide = floorLine[i].distanceTo(floorLine[i + 1]);
+      cover(wall, 0, wide - 0.09, [0.12], 0.515, 0.42);
+      // Two cables from the screen. They bend along the deck and go down through rubber rings.
+      const middle = (ends[i] + ends[i + 1]) / 2;
+      for (const [side, out] of [[0, 1.092], [0.03, 1.12]]) {
+        const place = (radius, along, y) => at(middle, radius, y).addScaledVector(at(middle + Math.PI / 2, 1, 0), along + side - 0.05);
+        const run = [place(1.215, 0.13, 0.842), place(1.17, 0.125, 0.82), place(out + 0.018, 0.1, DECK.y + 0.006), place(out, 0.06, DECK.y + 0.005), place(out, 0.02, DECK.y + 0.008), place(out, 0.002, DECK.y), place(out, 0, DECK.y - 0.02)];
+        body.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(run), 36, 0.0065, 8), cable));
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0095, 0.004, 8, 18).rotateX(Math.PI / 2), rubber);
+        ring.position.copy(place(out, 0, DECK.y - 0.001));
+        body.add(ring);
+      }
+    }
+    for (const az of edges) {
+      const post = new THREE.Group();
+      post.position.copy(at(az, DECK.wall, 0));
+      post.rotation.y = -az;
+      body.add(post);
+      post.add(new THREE.Mesh(rib, frame));
+      // The clamp: a screwed foot, and a block that holds the console's lip. z comes towards the seat.
+      box(0.104, 0.007, 0.15, 0, DECK.y + 0.001, 0.0, frame, post);
+      box(0.06, 0.041, 0.1, 0, DECK.y + 0.0235, -0.03, bezel, post);
+      for (const x of [-0.038, 0.038]) for (const z of [0.06, 0.02]) {
+        const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.005, 6), rail);
+        bolt.position.set(x, DECK.y + 0.007, z);
+        post.add(bolt);
+      }
+    }
+  }
 
   // Status screens. Each strip has TRK (track this session's planet), LOG (the full transcript on
   // this screen), ACK (dismiss a done or failed session), ASN (assign the session to the tracked
@@ -1658,7 +1691,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // draw calls fewer. Parts that react, move or light up on their own stay as they are.
   function mergeFixedParts() {
     // The displays stay too: a merged one loses its place, and the check for what is in view needs that.
-    const apart = new Set([...pickable, ...walls.apart, ...roomControls.moving, ringMesh, ...displays.map(display => display.mesh)]);
+    const apart = new Set([...screens.map(screen => screen.spill), planetScreen.spill, ...pickable, ...walls.apart, ...roomControls.moving, ringMesh, ...displays.map(display => display.mesh)]);
     for (const knob of Object.values(launchKnobs)) knob.traverse(part => apart.add(part));
     const groups = new Map();
     body.updateWorldMatrix(true, true);
