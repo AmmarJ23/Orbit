@@ -396,6 +396,8 @@ pub struct Preferences {
     pub paused: bool,
     pub frame_limit: u32,
     pub resolution: f64,
+    // Multisampled edges: most of the GPU cost of a frame in WebKit. Applies on the next start.
+    pub smooth_edges: bool,
     pub nebula: bool,
     pub rocks: bool,
     // The glimpse of the completed system shown while a planet completes.
@@ -460,6 +462,8 @@ struct StoredPreferences {
     paused: bool,
     frame_limit: u32,
     resolution: f64,
+    #[serde(default = "on")]
+    smooth_edges: bool,
     // Nebula and rocks once shared one `depth` switch; older rows default to on.
     depth: Option<bool>,
     nebula: Option<bool>,
@@ -561,6 +565,7 @@ impl From<StoredPreferences> for Preferences {
             paused: stored.paused,
             frame_limit: stored.frame_limit,
             resolution: stored.resolution,
+            smooth_edges: stored.smooth_edges,
             nebula: stored.nebula.unwrap_or(depth),
             rocks: stored.rocks.unwrap_or(depth),
             completion_preview: stored.completion_preview.unwrap_or(true),
@@ -621,6 +626,7 @@ impl Default for Preferences {
             paused: false,
             frame_limit: 60,
             resolution: 1.5,
+            smooth_edges: true,
             nebula: true,
             rocks: true,
             completion_preview: true,

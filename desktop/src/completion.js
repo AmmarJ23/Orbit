@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // lit by the scene's own lights. The glimpse panel renders it through its own small camera.
 // The active centre is a black hole: `core` holds its glow sprite, point light and accretion disc,
 // which swell while it feeds and flare when the last of a planet crosses the horizon.
-export function createCompletionSystem({ scene, rock, random, onChange, core, centre }) {
+export function createCompletionSystem({ scene, rock, random, onChange, core, centre, antialias }) {
   const panel = document.getElementById('completed-preview');
   const caption = document.getElementById('completion-caption');
   const previewCanvas = document.getElementById('completed-space');
@@ -528,7 +528,7 @@ export function createCompletionSystem({ scene, rock, random, onChange, core, ce
   function render(pixelRatio) {
     if (panel.hidden) return;
     if (!renderer) {
-      renderer = new THREE.WebGLRenderer({ canvas: previewCanvas, antialias: true });
+      renderer = new THREE.WebGLRenderer({ canvas: previewCanvas, antialias });
       renderer.setClearColor(sky);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.25;

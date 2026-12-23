@@ -165,6 +165,8 @@
     <label for="transition">System transition<select id="transition" aria-describedby="transition-note"></select></label>
     <p class="note" id="transition-note"></p>
     <div class="pair"><label>Frame limit<select id="frame-limit"><option value="30">30 fps</option><option value="60" selected>60 fps</option><option value="0">Uncapped</option></select></label><label>Resolution<select id="resolution"><option value="1">1×</option><option value="1.5" selected>1.5×</option><option value="2">2×</option></select></label></div>
+    <label class="check"><input id="smooth-edges" type="checkbox" aria-describedby="smooth-edges-note" checked> Smooth edges</label>
+    <p class="note" id="smooth-edges-note"></p>
     <label class="check"><input id="debug" type="checkbox"> Show frame rate</label>
     <div class="actions"><button id="pause" type="button">Pause motion</button></div><p id="stats" hidden></p>
   </section>

@@ -34,8 +34,12 @@ const busyTasks = new Set();
 const $ = (id) => document.getElementById(id);
 const canvas = $('space');
 let renderer;
+// WebGL fixes antialiasing when the canvas starts, before the saved preferences arrive, so the
+// last choice is kept here for the next start.
+let smoothEdges = true;
+try { smoothEdges = localStorage.getItem('orbit:smooth-edges') !== '0'; } catch {}
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default' });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: smoothEdges, powerPreference: 'default' });
 } catch (error) {
   $('error').hidden = false;
   $('error').textContent = `Orbit needs WebGL 2. ${error.message}`;
@@ -410,7 +414,7 @@ let frameLimit = 60;
 const systemCentres = { active: new THREE.Vector3(0, 0, 0), completed: new THREE.Vector3(70, -6, 10) };
 const homeOffset = camera.position.clone().sub(controls.target);
 let view = 'active';
-const completionSystem = createCompletionSystem({ scene, rock, random, centre: systemCentres.completed, core: { glow: coreGlow, light: coreLight, disc: accretion }, onChange: planet => {
+const completionSystem = createCompletionSystem({ antialias: smoothEdges, scene, rock, random, centre: systemCentres.completed, core: { glow: coreGlow, light: coreLight, disc: accretion }, onChange: planet => {
   if (planet === selected) refreshSelection();
 } });
 // The completed system's pale core: a calm glow where finished work comes back together.
@@ -1055,6 +1059,7 @@ function positionCallout(card, point) {
 $('speed').oninput = e => { speed = Number(e.target.value); $('speed-value').textContent = speed.toFixed(1) + '×'; };
 $('speed').onchange = e => controller.savePreferences({ speed: Number(e.target.value) });
 $('frame-limit').onchange = e => controller.savePreferences({ frameLimit: Number(e.target.value) });
+$('smooth-edges').onchange = e => controller.savePreferences({ smoothEdges: e.target.checked });
 $('resolution').onchange = e => controller.savePreferences({ resolution: Number(e.target.value) });
 $('stars').onchange = e => controller.savePreferences({ stars: e.target.checked });
 const probeReturnNotes = {
@@ -1367,6 +1372,12 @@ function applySnapshot(snapshot, { settle, animate }) {
   // Pulse the station until at least one source is connected.
   stationNeedsSetup = !DEMO && !Object.values(snapshot.sources ?? {}).some(info => info.connection?.connected);
   if (renderer.getPixelRatio() !== preferences.resolution) { renderer.setPixelRatio(preferences.resolution); resize(); }
+  const wantsSmooth = preferences.smoothEdges !== false;
+  try { localStorage.setItem('orbit:smooth-edges', wantsSmooth ? '1' : '0'); } catch {}
+  $('smooth-edges').checked = wantsSmooth;
+  $('smooth-edges-note').textContent = wantsSmooth === smoothEdges
+    ? 'Turn this off to use much less graphics power. Thin lines look slightly rougher.'
+    : 'Quit and reopen Orbit to apply this.';
   $('labels-toggle').setAttribute('aria-pressed', String(showLabels));
   $('pause').textContent = paused ? 'Resume motion' : 'Pause motion';
   $('speed').value = speed; $('speed-value').textContent = speed.toFixed(1) + '×';
