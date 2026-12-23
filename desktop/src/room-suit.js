@@ -204,10 +204,11 @@ export function buildSuit(put, { rail, bezel, cable, dark, sheen, lit, amber, in
   };
   const hose = (radius, material, ...points) => place(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(point => V(...point))), points.length * 10, radius, 10), material);
   // A flat part that sits on a surface and faces the way the surface does.
-  const mount = (surface, angle, t, off, geometry, material) => {
+  // `plumb` keeps its sides upright where the surface leans to one side.
+  const mount = (surface, angle, t, off, geometry, material, plumb = false) => {
     const e = 0.004, at = surface(angle, t, off);
     const down = surface(angle, t + e, off).sub(surface(angle, t - e, off)), out = down.clone().cross(surface(angle + e, t, off).sub(surface(angle - e, t, off))).normalize();
-    const up = down.negate().normalize(), right = up.clone().cross(out);
+    const right = plumb ? V(0, 1, 0).cross(out).normalize() : down.negate().normalize().cross(out), up = out.clone().cross(right);
     place(geometry.applyMatrix4(new THREE.Matrix4().makeBasis(right, up, out).setPosition(at)), material);
   };
   const pad = (w, h, d, radius = 0.005) => new RoundedBoxGeometry(w, h, d, 2, radius);
@@ -365,23 +366,26 @@ export function buildSuit(put, { rail, bezel, cable, dark, sheen, lit, amber, in
 
     // The leg: soft cloth, with a panel from the hip to the knee on the outer side and blue piping on
     // the panel's seams.
-    const leg = joined(legs[side], whole), ribbed = (surface, pitch, height) => (angle, t, off = 0) => surface(angle, t, off + (off > 0 ? height * Math.cos(t / pitch * Math.PI * 2) : 0));
+    const leg = joined(legs[side], whole);
+    // The same surface goes on above the leg's end, so that the seams run in under the belt.
+    const hip = joined((angle, t, off) => t < 0 ? legs[side](angle, 0, off).add(V(0, -t * 0.77, 0)) : legs[side](angle, t, off), whole);
+    const ribbed = (surface, pitch, height) => (angle, t, off = 0) => surface(angle, t, off + (off > 0 ? height * Math.cos(t / pitch * Math.PI * 2) : 0));
     place(skin(legs[side], { top: 0.415, across: 28, down: 52, shade: (a, t) => under(t, 0.47, 0.03, 0.35) * under(t, 0.67, 0.03, 0.35) * under(1 - t, 0.2, 0.05, 0.5) }), cloth);
-    place(skin(leg, { ...facing(outer, 1.22), top: 0.004, bottom: 0.43, off: 0.0035, across: 26, down: 40 }), cloth);
-    for (const edge of [-1.22, 1.22]) place(skin(leg, { ...facing(outer + edge, 0.034), top: 0.003, bottom: 0.43, off: 0.0056, across: 6, down: 40 }), blue);
+    place(skin(hip, { ...facing(outer, 1.22), top: -0.034, bottom: 0.43, off: 0.0035, across: 26, down: 40 }), cloth);
+    for (const edge of [-1.22, 1.22]) place(skin(hip, { ...facing(outer + edge, 0.034), top: -0.035, bottom: 0.43, off: 0.0056, across: 6, down: 40 }), blue);
     // The knee: a domed cap between two ribbed bands.
     for (const [top, bottom] of [[0.4, 0.484], [0.602, 0.678]]) place(skin(ribbed(leg.plain, 0.0105, 0.0009), { top, bottom, off: 0.0072, across: 36, down: 64 }), cloth);
     const [low, high] = [0.542, 0.068], round = a => high * (1 - Math.min(1, Math.abs((a - FRONT) / 1.08)) ** 3.2) ** (1 / 3.2);
     const dome = (angle, t, off = 0) => leg.plain(angle, t, off + (off > 0 ? 0.011 * Math.max(0, 1 - ((angle - FRONT) / 1.08) ** 2) * Math.max(0, 1 - ((t - low) / high) ** 2) : 0));
     place(skin(dome, { ...facing(FRONT, 1.08), top: a => low - round(a), bottom: a => low + round(a), off: 0.0125, across: 30, down: 24 }), hard);
-    // A pocket on the thigh with a slanted flap, and one on the calf over the gaiter, closed by a round clip.
-    const thigh = (geometry, material) => mount(leg, outer - s * 0.45, 0.245, 0.006, geometry, material), calf = (geometry, material) => mount(leg, outer - s * 0.1, 0.785, 0.011, geometry, material);
+    // A pocket on the thigh, and one on the calf over the gaiter. Each has a flap that wraps its top, and a clip.
+    const thigh = (geometry, material) => mount(leg, outer - s * 0.45, 0.245, 0.006, geometry, material, true), calf = (geometry, material) => mount(leg, outer - s * 0.1, 0.785, 0.011, geometry, material, true);
     thigh(pad(0.078, 0.112, 0.022, 0.008), cloth);
-    thigh(pad(0.071, 0.034, 0.006, 0.0025).rotateZ(s * 0.14).translate(0, 0.03, 0.0113), hard);
-    thigh(pad(0.014, 0.012, 0.004, 0.0015).rotateZ(s * 0.14).translate(0, 0.02, 0.0153), rail);
+    thigh(pad(0.0815, 0.038, 0.0255, 0.007).translate(0, 0.0388, 0), hard);
+    thigh(pad(0.014, 0.014, 0.004, 0.0015).translate(0, 0.0285, 0.0137), rail);
     calf(pad(0.062, 0.108, 0.034, 0.009), cloth);
-    calf(pad(0.052, 0.036, 0.006, 0.0025).translate(0, 0.029, 0.0173), hard);
-    calf(button(0.0085, 0.006).translate(0, 0.021, 0.0222), rubber);
+    calf(pad(0.0655, 0.038, 0.0375, 0.008).translate(0, 0.0368, 0), hard);
+    calf(button(0.0085, 0.006).translate(0, 0.0285, 0.0205), rubber);
     // The leg ends in a quilted gaiter with a dark band at each end. It covers the top of the boot.
     place(skin(ribbed(leg, 0.0105, 0.0009), { top: a => 0.79 + 0.012 * Math.cos(a - FRONT), bottom: 0.945, off: 0.009, across: 32, down: 90 }), cloth);
     for (const t of [0.822, 0.914]) {
