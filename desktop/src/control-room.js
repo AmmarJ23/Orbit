@@ -200,6 +200,10 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     box(0.04, 0.04, 1.1, side * 1.59, CEILING - 0.02, 0.85, frame);
   }
   box(3.16, 0.03, 0.03, 0, CEILING - 0.015, 1.405, frame);
+  // The back wall has the side walls' trim.
+  for (const x of [-0.55, 0.55]) box(0.08, CEILING, 0.05, x, CEILING / 2, 1.4, frame);
+  box(3.12, 0.02, 0.02, 0, 1.05, 1.415, frame);
+  box(3.12, 0.015, 0.02, 0, 0.03, 1.415, led);
   // Canopy: six ribs from the sill to the ceiling, bowed out at mid height, so the panes are facets.
   const ribs = [-100, -60, -20, 20, 60, 100].map(deg);
   const sill = az => at(az, SILL.r, SILL.y);
@@ -738,8 +742,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     camera.lookAt(lookAt);
   }
   function lookBy(yaw, pitch) {
-    look.yawTo = THREE.MathUtils.clamp(look.yawTo + yaw, -1.75, 1.75);
-    look.pitchTo = THREE.MathUtils.clamp(look.pitchTo + pitch, -1.15, 1.53);
+    look.yawTo += yaw; // All the way round.
+    look.pitchTo = THREE.MathUtils.clamp(look.pitchTo + pitch, -1.53, 1.53); // Past straight up or down, the view would flip.
   }
   const slope = size => Math.tan(deg(FOV / 2)) * size;
   function showCrop() {
