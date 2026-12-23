@@ -38,7 +38,7 @@ export const PANELS = {
       knob('agent-style-done', 'DONE', 'Done craft', { trace: 'RING TRACE', light: 'LIGHT' }), knob('agent-style-failed', 'FAILED', 'Failed craft', { storm: 'STORM', light: 'RED LIGHT' }), lamp('FAIL', 'Failed', 'failed', 'red'),
     ] },
   ],
-  pedestal: [
+  desk: [
     { name: 'LAUNCH', controls: [
       knob('agent-launch-method', 'METHOD', 'Launch method', { background: 'BACKGRND' }), knob('agent-launch-mode', 'MODE', 'Permission mode', { default: 'DEFAULT', manual: 'ASK', 'accept-edits': 'EDITS' }), knob('agent-launch-model', 'MODEL', 'Model', { default: 'DEFAULT' }), toggle('agent-launch-worktree', 'WORKTREE', 'New worktree per launch'),
       toggle('agent-desktop-remote', 'IN APP', 'Show background launches in the Claude desktop app'), knob('agent-open-in', 'OPEN IN', 'Open sessions in', { terminal: 'TERMINAL', desktop: 'CLAUDE' }), knob('agent-terminal-app', 'TERM', 'Terminal app'), key('agent-templates', 'PROMPTS', 'Prompt templates', 'agents-settings-tab'),

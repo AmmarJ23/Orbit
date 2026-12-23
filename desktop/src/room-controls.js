@@ -9,7 +9,7 @@ import { verticalFade } from './canvas-paint.js';
 const SWEEP = THREE.MathUtils.degToRad(270); // A knob's travel, centred on straight up.
 const CELL = { knob: -4, readout: 46, label: -46 }; // Canvas offsets from a cell's centre.
 const WINDOW = { w: 92, h: 24, detail: 3 };
-const LEVER = { grip: 0.045, travel: 0.7 };
+const LEVER = { grip: 0.034, travel: 0.55 }; // Short enough that a raised lever does not cover its label.
 const DRAG_STEP = 26; // Pixels of drag for one knob position.
 const INK = { on: '#9fe3bf', value: '#ffb898', off: '#5d687b' };
 
@@ -29,13 +29,32 @@ export function createRoomControls({ settings, materials, font, stencil, canvasT
   ]);
   const angleOf = state => state.count > 1 ? (0.5 - state.index / (state.count - 1)) * SWEEP : SWEEP / 2;
 
+  // The corners of a shape, moved inside it so that a screw keeps the same distance to both edges.
+  function insetCorners(corners, distance) {
+    const count = corners.length;
+    return corners.map(([x, y], i) => {
+      const toward = ([px, py]) => { const long = Math.hypot(px - x, py - y); return [(px - x) / long, (py - y) / long]; };
+      const [a, b] = [toward(corners[(i + 1) % count]), toward(corners[(i + count - 1) % count])];
+      const across = Math.abs(a[0] * b[1] - a[1] * b[0]);
+      return [x + (a[0] + b[0]) * distance / across, y + (a[1] + b[1]) * distance / across];
+    });
+  }
+  // A flat face with these corners. The canvas keeps its size and place on it.
+  function cutFace(corners, width, height) {
+    const geometry = new THREE.ShapeGeometry(new THREE.Shape(corners.map(({ x, y }) => new THREE.Vector2(x, y))));
+    const { position, uv } = geometry.attributes;
+    for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / width + 0.5, position.getY(i) / height + 0.5);
+    return geometry;
+  }
+
   // Draws a panel's groups and adds their hardware. `groups` holds { name, x, y, w, h, columns, scale,
-  // controls } in canvas pixels; a group with no controls is only a frame.
-  function build({ px, width, parent, position, tilt, groups, decorate }) {
+  // controls } in canvas pixels; a group with no controls is only a frame. `outline` gives the face
+  // another shape than the whole canvas, as corners in canvas pixels.
+  function build({ px, width, parent, position, tilt = 0, turn, outline, groups, decorate }) {
     const unit = width / px[0]; // Metres for each canvas pixel.
     const group = new THREE.Group();
     group.position.copy(position);
-    group.rotation.x = tilt;
+    if (turn) group.quaternion.copy(turn); else group.rotation.x = tilt;
     parent.add(group);
     const point = (x, y, z = 0) => new THREE.Vector3((x - px[0] / 2) * unit, (px[1] / 2 - y) * unit, z);
     const own = [];
@@ -52,7 +71,7 @@ export function createRoomControls({ settings, materials, font, stencil, canvasT
     }
     const face = canvasTexture(...px, (g, W, H) => {
       verticalFade(g, 0, 0, W, H, '#2c333f', '#232934');
-      for (const x of [14, W - 14]) for (const y of [14, H - 14]) {
+      for (const [x, y] of outline ? insetCorners(outline, 24) : [[14, 14], [14, H - 14], [W - 14, 14], [W - 14, H - 14]]) {
         g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, y, 8, 0, Math.PI * 2); g.fill();
         g.fillStyle = '#4a5363'; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
       }
@@ -67,7 +86,7 @@ export function createRoomControls({ settings, materials, font, stencil, canvasT
       for (const cell of own) stencilCell(g, cell);
       decorate?.(g, W, H);
     }, { detail: 2 });
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(width, px[1] * unit), new THREE.MeshStandardMaterial({ map: face, roughness: 0.75, metalness: 0.25 }));
+    const plane = new THREE.Mesh(outline ? cutFace(outline.map(([x, y]) => point(x, y)), width, px[1] * unit) : new THREE.PlaneGeometry(width, px[1] * unit), new THREE.MeshStandardMaterial({ map: face, roughness: 0.75, metalness: 0.25 }));
     group.add(plane);
 
     const panel = { group, unit, px, point, cells: own, atlas: null, knobs: null, bats: null };

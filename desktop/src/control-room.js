@@ -341,59 +341,87 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     overhead.add(lampHousing, lens);
   }
 
-  // Lower consoles, in the overhead panel's style: a centre pedestal between the knees for the launch
-  // settings and the two levers, and a console on each side of the seat. Carbon sides with chrome
-  // edges. The top of each canvas is the dash end.
-  const FLAT = -Math.PI / 2;
-  const PED = { w: 0.72, d: 0.4, px: [1040, 580], top: 0.5, z: -0.68 }; // Back corners clear the curved fascia.
-  box(PED.w + 0.02, PED.top, PED.d + 0.02, 0, PED.top / 2, PED.z, dash);
-  for (const x of [-1, 1]) box(0.012, 0.012, PED.d + 0.02, x * (PED.w / 2 + 0.01), PED.top, PED.z, rail);
-  box(PED.w + 0.02, 0.012, 0.012, 0, PED.top, PED.z + PED.d / 2 + 0.01, rail);
-  box(PED.w, 0.01, 0.006, 0, 0.03, PED.z + PED.d / 2 + 0.011, led);
-  roomControls.build({
-    px: PED.px, width: PED.w, parent: body, position: new THREE.Vector3(0, PED.top + 0.001, PED.z), tilt: FLAT,
-    groups: [
-      { ...PANELS.pedestal[0], x: 28, y: 34, w: 700, h: 516, columns: 4, scale: 1.7 },
-      { ...PANELS.pedestal[1], x: 752, y: 34, w: 260, h: 516, columns: 2, scale: 1.35 },
-    ],
-  });
-
-  // Side consoles: a sloped front, a stencilled face, and an armrest pad at the seat end.
-  const SIDE = { w: 0.21, d: 0.56, px: [300, 800], top: 0.65, z: -0.17 };
-  for (const side of [-1, 1]) {
-    box(0.22, 0.62, 0.8, side * 0.5, 0.31, -0.05, shell);
-    box(0.23, 0.03, 0.81, side * 0.5, 0.635, -0.05, dash);
-    box(0.2, 0.05, 0.22, side * 0.5, 0.675, 0.22, leather);
-    box(0.19, 0.01, 0.21, side * 0.5, 0.702, 0.22, leather);
-    box(0.006, 0.008, 0.8, side * 0.389, 0.03, -0.05, led);
+  // The desk: one band round the seat in five flat sections, like the console and the canopy. The
+  // centre has the launch settings with launch control standing behind them, the corners have the
+  // status display and the levers, and the sides have the other settings and an armrest. The band has
+  // the same depth and slope all round, so neighbours share their edges exactly.
+  const DESK = { z: -0.5, x: 0.57, corner: 0.38, end: 0.36, y: 0.625, depth: 0.27, slope: 0.45, unit: 0.00075 };
+  const mitre = Math.tan(deg(22.5)); // The corners stand at 45 degrees.
+  // The inner edge on the right, from the middle to the seat end, moved `out` from the seat.
+  const inner = (out, y) => [[DESK.corner + out * mitre, DESK.z - out], [DESK.x + out, DESK.z + DESK.x - DESK.corner - out * mitre], [DESK.x + out, DESK.end]].map(([x, z]) => new THREE.Vector3(x, y, z));
+  const mirrored = ({ x, y, z }) => new THREE.Vector3(-x, y, z);
+  // Both sides in one line, from the left seat end round to the right one.
+  const round = line => [...[...line].reverse().map(mirrored), ...line];
+  const [front, rear] = [round(inner(0, DESK.y)), round(inner(DESK.depth, DESK.y + DESK.depth * DESK.slope))];
+  // One section: `place(x, up, w, h)` turns metres on its face into canvas pixels. x is from the middle
+  // of the edge by the seat, and up is the way up the slope from that edge.
+  const section = (index, groups) => {
+    const [a, b, c, d] = [front[index], front[index + 1], rear[index + 1], rear[index]];
+    const right = b.clone().sub(a).normalize();
+    const normal = right.clone().cross(d.clone().sub(a)).normalize();
+    const up = normal.clone().cross(right);
+    const middle = a.clone().add(b).multiplyScalar(0.5);
+    const corners = [a, b, c, d].map(point => { const way = point.clone().sub(middle); return [way.dot(right), way.dot(up)]; });
+    const [xs, ys] = [0, 1].map(axis => corners.map(corner => corner[axis]));
+    const [left, wide, high] = [Math.min(...xs), Math.max(...xs) - Math.min(...xs), Math.max(...ys)];
+    const px = ([x, y]) => [(x - left) / DESK.unit, (high - y) / DESK.unit];
+    const place = (x, y, w, h) => { const [cx, cy] = px([x, y]); return { x: cx - w / DESK.unit / 2, y: cy - h / DESK.unit / 2, w: w / DESK.unit, h: h / DESK.unit }; };
+    const size = [Math.round(wide / DESK.unit), Math.round(high / DESK.unit)];
+    const built = roomControls.build({
+      px: size, width: size[0] * DESK.unit, parent: body,
+      position: middle.clone().addScaledVector(right, left + wide / 2).addScaledVector(up, high / 2),
+      turn: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, normal)),
+      outline: corners.map(px), groups: groups(place),
+    });
+    // A mesh or a group on the face, at the same places as the lettering.
+    const put = (object, x, y, z) => { object.position.copy(built.point(...px([x, y]), z)); built.group.add(object); return object; };
+    return { put };
+  };
+  // A flat piece with its front towards `seen`. The weave has the same size on every piece.
+  const sheet = (corners, seen, material) => {
+    const [a, b, , d] = corners;
+    const facing = b.clone().sub(a).cross(d.clone().sub(a)).dot(seen.clone().sub(a)) > 0;
+    const [wide, high] = [a.distanceTo(b) / 0.74, a.distanceTo(d) / 0.3];
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(corners.flatMap(corner => corner.toArray()), 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, high, wide, high, wide, 0, 0, 0], 2));
+    geometry.setIndex(facing ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
+    geometry.computeVertexNormals();
+    body.add(new THREE.Mesh(geometry, material));
+  };
+  {
+    // Carbon under the edge by the seat, set back a little, and plain walls outside and at the ends.
+    const [wall, foot] = [round(inner(0.02, DESK.y - 0.004)), round(inner(0.02, 0))];
+    const seat = new THREE.Vector3(0, 0.3, 0), away = point => point.clone().multiplyScalar(3).setY(0.3);
+    for (let i = 0; i < 5; i++) {
+      sheet([wall[i], wall[i + 1], foot[i + 1], foot[i]], seat, dash);
+      const [a, b] = [rear[i], rear[i + 1]];
+      sheet([a, b, b.clone().setY(0), a.clone().setY(0)], away(a.clone().add(b)), shell);
+      beam(a, b, 0.016, frame);
+    }
+    for (const i of [0, 5]) sheet([front[i], rear[i], rear[i].clone().setY(0), front[i].clone().setY(0)], new THREE.Vector3(0, 0.3, 5), shell);
+    // Trim: chrome along the edge by the seat, dark strips over the seams, and light at the floor.
+    bar(front.map(point => point.clone().setY(DESK.y - 0.004)), UP, 0.018, 0.018, rail);
+    bar(round(inner(0.012, 0.03)), UP, 0.01, 0.008, led);
+    for (let i = 0; i < 6; i++) beam(front[i], rear[i], 0.01, frame);
   }
-  // Left: a status display, and keys for the settings that need typing or a confirmation.
-  const leftAt = new THREE.Vector3(-0.5, SIDE.top + 0.001, SIDE.z);
-  const { point: leftPoint } = roomControls.build({
-    px: SIDE.px, width: SIDE.w, parent: body, position: leftAt, tilt: FLAT,
-    groups: [
-      { name: 'STATUS', controls: [], x: 22, y: 36, w: 256, h: 222, columns: 1, scale: 1 },
-      { ...PANELS.left[0], x: 22, y: 292, w: 256, h: 478, columns: 2, scale: 1.55 },
-    ],
-  });
-  const left = (x, y, lift) => { const p = leftPoint(x, y); return new THREE.Vector3(leftAt.x + p.x, leftAt.y + lift, leftAt.z - p.y); };
+  section(2, place => [{ ...PANELS.desk[0], ...place(0, 0.105, 0.74, 0.16), columns: 8, scale: 1.15 }]);
+  const statusDesk = section(1, place => [{ name: 'STATUS', controls: [], ...place(0, 0.146, 0.25, 0.225), columns: 1, scale: 1.2 }]);
+  section(3, place => [{ ...PANELS.desk[1], ...place(0, 0.146, 0.24, 0.225), columns: 2, scale: 1.1 }]);
+  // Left: keys for the settings that need typing or a confirmation. Right: what Orbit keeps of a Claude
+  // Code session and for how long, and the walls' labels.
+  const REST = 0.24; // The armrest's length, at the seat end.
+  const leftDesk = section(0, place => [{ ...PANELS.left[0], ...place(REST / 2, 0.146, 0.36, 0.225), columns: 3, scale: 1.3 }]);
+  const rightDesk = section(4, place => [
+    { ...PANELS.right[0], ...place(-REST / 2 - 0.055, 0.146, 0.285, 0.235), columns: 3, scale: 1.05 },
+    { ...PANELS.right[1], ...place(-REST / 2 + 0.15, 0.146, 0.1, 0.235), columns: 1, scale: 1.05 },
+  ]);
+  for (const [desk, end] of [[leftDesk, -1], [rightDesk, 1]]) for (const [grow, thick, lift] of [[0, 0.03, 0.015], [-0.014, 0.012, 0.034]]) desk.put(new THREE.Mesh(new THREE.BoxGeometry(REST - 0.03 + grow, 0.24 + grow, thick), leather), end * (0.335 - REST / 2), 0.146, lift);
   const miniCanvas = Object.assign(document.createElement('canvas'), { width: 256, height: 192 });
   const mini = { canvas: miniCanvas, ctx: miniCanvas.getContext('2d'), texture: new THREE.CanvasTexture(miniCanvas) };
   mini.texture.colorSpace = THREE.SRGBColorSpace;
-  const miniCentre = left(150, 156, 0.012);
-  box(0.16, 0.012, 0.125, miniCentre.x, miniCentre.y - 0.006, miniCentre.z, frame);
-  const miniGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.145, 0.108), new THREE.MeshBasicMaterial({ map: mini.texture, toneMapped: false }));
-  miniGlass.rotation.x = -Math.PI / 2;
-  miniGlass.position.copy(miniCentre).setY(miniCentre.y + 0.0005);
-  body.add(miniGlass);
-  // Right: what Orbit keeps of a Claude Code session and for how long.
-  roomControls.build({
-    px: SIDE.px, width: SIDE.w, parent: body, position: new THREE.Vector3(0.5, SIDE.top + 0.001, SIDE.z), tilt: FLAT,
-    groups: [
-      { ...PANELS.right[0], x: 22, y: 36, w: 256, h: 540, columns: 2, scale: 1.2 },
-      { ...PANELS.right[1], x: 22, y: 612, w: 256, h: 158, columns: 1, scale: 1.2 },
-    ],
-  });
+  statusDesk.put(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.156, 0.012), frame), 0, 0.142, 0.006);
+  const miniGlass = statusDesk.put(new THREE.Mesh(new THREE.PlaneGeometry(0.184, 0.138), new THREE.MeshBasicMaterial({ map: mini.texture, toneMapped: false })), 0, 0.142, 0.0135);
 
   // Cable pairs from a plug on each side of the overhead panel, clipped along the ceiling and down the
   // back corners into the power boxes, which are in room-walls.js.
@@ -635,42 +663,44 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const tracker = new THREE.PerspectiveCamera(32, PLANET.w / PLANET.h, 0.01, 200);
   const trackerAim = new THREE.Vector3();
 
-  // Launch control: a reclined panel in front of the console with the launch screen, a REPO knob,
-  // a PROMPT knob and a lit LAUNCH button in a hatched surround. Knobs and button are clickable.
-  const PANEL = { w: 0.72, h: 0.3, px: [1152, 480] };
-  const launchUnit = new THREE.Group();
-  // It lies back at 70 degrees on two brackets above the fascia. Its far edge stays under the
-  // sightline to the planet screen's strip, and its whole back clears the carbon dash top.
-  const RECLINE = deg(70);
-  const FAR = { r: 0.99, y: 0.9 };
-  launchUnit.position.copy(at(0, FAR.r - PANEL.h / 2 * Math.sin(RECLINE), FAR.y - PANEL.h / 2 * Math.cos(RECLINE)));
-  launchUnit.rotateX(-RECLINE);
-  for (const x of [-0.25, 0.25]) box(0.05, 0.1, 0.05, x, 0.82, -0.93, frame);
-  body.add(launchUnit);
-  const onPanel = (cx, cy, z = 0) => new THREE.Vector3((cx / PANEL.px[0] - 0.5) * PANEL.w, (0.5 - cy / PANEL.px[1]) * PANEL.h, z);
-  const panelBack = new THREE.Mesh(new THREE.BoxGeometry(PANEL.w + 0.02, PANEL.h + 0.02, 0.03), frame);
-  panelBack.position.z = -0.016;
-  const panelFace = new THREE.Mesh(new THREE.PlaneGeometry(PANEL.w, PANEL.h), new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0.25, map: canvasTexture(...PANEL.px, (g, W, H) => {
-    verticalFade(g, 0, 0, W, H, '#2c333f', '#232934');
-    for (const x of [16, W - 16]) for (const y of [16, H - 16]) {
-      g.fillStyle = '#1a1f28'; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#4a5363'; g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill();
-    }
-    drawAgentMark(g, 36, 53, 32); g.font = `bold 26px ${FONT}`;
-    g.fillStyle = stencil; g.fillText('LAUNCH CONTROL', 76, 62);
-    g.strokeStyle = stencil; g.lineWidth = 3; g.strokeRect(26, 86, 652, 340);
-    g.strokeRect(706, 86, 160, 340);
-    g.font = `bold 18px ${FONT}`; g.textAlign = 'center';
-    g.fillText('REPO', 786, 228); g.fillText('PROMPT', 786, 410);
-    // Hatched surround for the launch button.
-    const bx = 1000, by = 248;
-    g.save(); g.beginPath(); g.rect(bx - 82, by - 82, 164, 164); g.rect(bx - 66, by - 66, 132, 132); g.clip('evenodd');
-    for (let i = -200; i < 200; i += 22) { g.fillStyle = (i / 22) % 2 ? '#e8c547' : '#1a1f28'; g.beginPath(); g.moveTo(bx + i, by - 82); g.lineTo(bx + i + 22, by - 82); g.lineTo(bx + i - 142, by + 82); g.lineTo(bx + i - 164, by + 82); g.fill(); }
-    g.restore();
-    g.fillStyle = stencil; g.fillText('LAUNCH', bx, by + 112);
-    g.textAlign = 'left';
-  }, { detail: 2 }) }));
-  launchUnit.add(panelBack, panelFace);
+  // Launch control: a panel with cut corners that stands on the back of the desk's centre and leans
+  // away from the seat, with the launch screen, a REPO knob, a PROMPT knob and a lit LAUNCH button.
+  // Knobs and button are clickable. Its far edge stays under the line of sight to the planet screen.
+  const LAUNCHER = { w: 0.76, px: [1216, 500], cut: 56, margin: [32, 14], z: -0.7025, far: { z: -0.955, y: 0.9 } };
+  const launcherFoot = new THREE.Vector3(0, DESK.y + (DESK.z - LAUNCHER.z) * DESK.slope + 0.004, LAUNCHER.z);
+  const launcherUp = new THREE.Vector3(0, LAUNCHER.far.y, LAUNCHER.far.z).sub(launcherFoot).normalize();
+  const launcherShape = (() => { const [[w, h], c] = [LAUNCHER.px, LAUNCHER.cut]; return [[c, 0], [w - c, 0], [w, c], [w, h], [0, h], [0, c]]; })();
+  const { group: launchUnit, point: launcherPoint } = roomControls.build({
+    px: LAUNCHER.px, width: LAUNCHER.w, parent: body, groups: [], outline: launcherShape,
+    position: launcherFoot.addScaledVector(launcherUp, LAUNCHER.w * LAUNCHER.px[1] / LAUNCHER.px[0] / 2),
+    tilt: Math.atan2(launcherUp.z, launcherUp.y),
+    // The frames for the screen and the knobs, and a hatched surround for the button.
+    decorate: g => {
+      g.save();
+      g.translate(...LAUNCHER.margin);
+      g.textAlign = 'left';
+      drawAgentMark(g, 36, 53, 32); g.font = `bold 26px ${FONT}`;
+      g.fillStyle = stencil; g.fillText('LAUNCH CONTROL', 76, 62);
+      g.strokeStyle = stencil; g.lineWidth = 3; g.strokeRect(26, 86, 652, 340);
+      g.strokeRect(706, 86, 160, 340);
+      g.font = `bold 18px ${FONT}`; g.textAlign = 'center';
+      g.fillText('REPO', 786, 228); g.fillText('PROMPT', 786, 410);
+      const bx = 1000, by = 248;
+      g.save(); g.beginPath(); g.rect(bx - 82, by - 82, 164, 164); g.rect(bx - 66, by - 66, 132, 132); g.clip('evenodd');
+      for (let i = -200; i < 200; i += 22) { g.fillStyle = (i / 22) % 2 ? '#e8c547' : '#1a1f28'; g.beginPath(); g.moveTo(bx + i, by - 82); g.lineTo(bx + i + 22, by - 82); g.lineTo(bx + i - 142, by + 82); g.lineTo(bx + i - 164, by + 82); g.fill(); }
+      g.restore();
+      g.fillStyle = stencil; g.fillText('LAUNCH', bx, by + 112);
+      g.restore();
+    },
+  });
+  const onPanel = (x, y, z = 0) => launcherPoint(x + LAUNCHER.margin[0], y + LAUNCHER.margin[1], z);
+  {
+    // The panel's body, a little larger than its face so that a dark rim shows all round.
+    const shape = new THREE.Shape(launcherShape.map(([x, y]) => { const at = launcherPoint(x, y); return new THREE.Vector2(at.x, at.y); }));
+    const plate = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.026, bevelThickness: 0.004, bevelSize: 0.008, bevelSegments: 1 }), frame);
+    plate.position.z = -0.0315;
+    launchUnit.add(plate);
+  }
   const launchCanvas = screenCanvas(LAUNCH.tex);
   const launchGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.2), new THREE.MeshBasicMaterial({ map: launchCanvas.texture, toneMapped: false }));
   launchGlass.position.copy(onPanel(352, 256, 0.004)); // Far enough off the face to avoid depth fighting.
@@ -1227,7 +1257,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   }
 
   const offScreen = () => sessions.filter(session => slotOf(session.id) < 0).length;
-  // The left console's small display: sessions by state, in the CLI's type.
+  // The desk's status display: sessions by state, in the CLI's type.
   function drawMini(time) {
     const { ctx } = mini;
     const W = 256, H = 192;
@@ -1319,7 +1349,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     }
   }
 
-  // Sessions: session-board.js chooses the screens. The board and the side console's display cover
+  // Sessions: session-board.js chooses the screens. The board and the desk's status display cover
   // the ones that no screen shows.
   function setSessions(next, nameOf) {
     sessions = [...next].sort(byUrgency);
@@ -1590,7 +1620,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // The shell, panels and switches never move, so each material's parts become one mesh: hundreds of
   // draw calls fewer. Parts that react, move or light up on their own stay as they are.
   function mergeFixedParts() {
-    const apart = new Set([...pickable, ...walls.apart, ...roomControls.moving, hudMesh, ringMesh, ...screens.map(screen => screen.live.mesh)]);
+    // The displays stay too: a merged one loses its place, and the check for what is in view needs that.
+    const apart = new Set([...pickable, ...walls.apart, ...roomControls.moving, ringMesh, ...displays.map(display => display.mesh)]);
     for (const knob of Object.values(launchKnobs)) knob.traverse(part => apart.add(part));
     const groups = new Map();
     body.updateWorldMatrix(true, true);
