@@ -261,31 +261,15 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   });
   // A lit strip along the inside of the sill.
   bar(sills.map(point => new THREE.Vector3(point.x * 0.985, SILL.y + 0.035, point.z * 0.985)), UP, 0.018, 0.018, led);
-  // Skylight: a cupola in the ceiling. Struts rise from a long eight-sided frame to a smaller window.
-  const cupola = (x, z, cutX, cutZ, y) => [[-cutX, -z], [cutX, -z], [x, -cutZ], [x, cutZ], [cutX, z], [-cutX, z], [-x, cutZ], [-x, -cutZ]].map(([px, pz]) => new THREE.Vector3(px, y, 0.87 + pz));
-  const base = cupola(1.22, 0.4, 0.78, 0.15, CEILING);
-  const crown = cupola(0.66, 0.17, 0.46, 0.06, CEILING + 0.2);
-  bar(base, UP, 0.09, 0.07, frame, 0.02, true);
-  bar(crown, UP, 0.05, 0.05, frame, 0.014, true);
-  bar(base, UP, 0.02, 0.11, cable, 0, true); bar(crown, UP, 0.02, 0.085, cable, 0, true);
-  base.forEach((low, i) => {
-    const high = crown[i], next = (i + 1) % base.length;
-    const rise = high.clone().sub(low).normalize();
-    const across = rise.clone().cross(UP).normalize();
-    const inward = across.clone().cross(rise);
-    if (inward.dot(EYE.clone().sub(low)) < 0) inward.negate();
-    bar([low, high], across, 0.045, 0.055, frame, 0.01);
-    seal([low, high], across, 0.075);
-    bar([low, toward(low, high, 0.11)], across, 0.066, 0.08, panel, 0.012);
-    bar([toward(high, low, 0.06), high], across, 0.06, 0.066, panel, 0.01);
-    for (const side of [-0.015, 0.015]) bolt(toward(low, high, 0.085).addScaledVector(inward, 0.041).addScaledVector(across, side), inward);
-    quad(low, base[next], crown[next], high);
-  });
-  quad(crown[0], crown[1], crown[4], crown[5]); quad(crown[1], crown[2], crown[3], crown[4]); quad(crown[5], crown[6], crown[7], crown[0]);
+  // Skylight: one long eight-sided pane in a slim frame.
+  const skylight = [[-0.8, -0.29], [0.8, -0.29], [1.02, -0.12], [1.02, 0.12], [0.8, 0.29], [-0.8, 0.29], [-1.02, 0.12], [-1.02, -0.12]].map(([x, z]) => new THREE.Vector3(x, CEILING, 0.87 + z));
+  bar(skylight, UP, 0.05, 0.05, frame, 0.014, true);
+  bar(skylight, UP, 0.02, 0.075, cable, 0, true);
+  for (const [a, b, c, d] of [[0, 1, 4, 5], [1, 2, 3, 4], [5, 6, 7, 0]]) quad(skylight[a], skylight[b], skylight[c], skylight[d]);
   // The ceiling follows the canopy's top rail, so no corner of it shows outside the panes.
   const flat = ({ x, z }) => new THREE.Vector2(x, z);
   const outline = new THREE.Shape([...tops, { x: 1.7, z: REAR.z }, { x: 1.7, z: 1.48 }, { x: -1.7, z: 1.48 }, { x: -1.7, z: REAR.z }].map(flat));
-  outline.holes.push(new THREE.Path(base.map(flat)));
+  outline.holes.push(new THREE.Path(skylight.map(flat)));
   const ceiling = new THREE.Mesh(new THREE.ShapeGeometry(outline).rotateX(Math.PI / 2), shell);
   ceiling.position.y = CEILING;
   body.add(ceiling);
