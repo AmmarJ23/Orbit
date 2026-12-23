@@ -158,32 +158,61 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     // goes into a keeper on the door's edge.
     const round = (radius, depth, x, y, z, material, sides = 20) => add(new THREE.CylinderGeometry(radius, radius, depth, sides).rotateX(Math.PI / 2), material, x, y, z + depth / 2);
     const pull = new THREE.CatmullRomCurve3([[0.031, 0], [0.031, 0.005], [0.0285, 0.0105], [0.022, 0.012], [-0.022, 0.012], [-0.0285, 0.0105], [-0.031, 0.005], [-0.031, 0]].map(([y, z]) => new THREE.Vector3(0, y, z)), false, 'catmullrom', 0.3);
+    const FACE = 0.0205, RIM = 0.0265; // How far a door's inner panel and its frame stand out from the wall.
     const handle = (x, y, edge) => {
-      box(0.042, 0.128, 0.0025, x, y, 0.027, cable);
-      add(new RoundedBoxGeometry(0.037, 0.123, 0.005, 2, 0.002), bezel, x, y, 0.0295);
-      for (const dx of [-0.0135, 0.0135]) for (const dy of [-0.0555, 0.0555]) round(0.003, 0.0015, x + dx, y + dy, 0.0315, rail, 6);
+      box(0.042, 0.128, 0.0025, x, y, FACE - 0.001, cable);
+      add(new RoundedBoxGeometry(0.037, 0.123, 0.005, 2, 0.002), bezel, x, y, FACE + 0.0025);
+      for (const dx of [-0.0135, 0.0135]) for (const dy of [-0.0555, 0.0555]) round(0.003, 0.0015, x + dx, y + dy, FACE + 0.0045, rail, 6);
       const bar = y + 0.014, lock = y - 0.0385;
-      for (const dy of [-0.031, 0.031]) round(0.0085, 0.0025, x, bar + dy, 0.031, rail);
-      add(new THREE.TubeGeometry(pull, 28, 0.0044, 10), rail, x, bar, 0.032);
-      add(new THREE.CylinderGeometry(0.0058, 0.0058, 0.032, 14), cable, x, bar, 0.044);
-      for (const dy of [-0.0165, 0.0165]) add(new THREE.CylinderGeometry(0.0064, 0.0064, 0.0025, 14), bezel, x, bar + dy, 0.044);
-      round(0.0088, 0.0025, x, lock, 0.031, rail, 24);
-      round(0.0062, 0.0015, x, lock, 0.033, bezel, 20);
-      box(0.0018, 0.0075, 0.001, x, lock, 0.034, cable);
-      box(edge - x - 0.022, 0.012, 0.005, (edge + x + 0.018) / 2, bar, 0.0235, rail);
-      box(0.013, 0.03, 0.0085, edge - 0.0055, bar, 0.0225, bezel);
-      for (const dy of [-0.0105, 0.0105]) round(0.0024, 0.0015, edge - 0.0055, bar + dy, 0.0305, rail, 6);
+      for (const dy of [-0.031, 0.031]) round(0.0085, 0.0025, x, bar + dy, FACE + 0.004, rail);
+      add(new THREE.TubeGeometry(pull, 28, 0.0044, 10), rail, x, bar, FACE + 0.005);
+      add(new THREE.CylinderGeometry(0.0058, 0.0058, 0.032, 14), cable, x, bar, FACE + 0.017);
+      for (const dy of [-0.0165, 0.0165]) add(new THREE.CylinderGeometry(0.0064, 0.0064, 0.0025, 14), bezel, x, bar + dy, FACE + 0.017);
+      round(0.0088, 0.0025, x, lock, FACE + 0.004, rail, 24);
+      round(0.0062, 0.0015, x, lock, FACE + 0.006, bezel, 20);
+      box(0.0018, 0.0075, 0.001, x, lock, FACE + 0.007, cable);
+      box(edge - x - 0.022, 0.012, 0.0065, (edge + x + 0.018) / 2, bar, FACE + 0.0035, rail);
+      box(0.013, 0.03, 0.0085, edge - 0.0065, bar, RIM - 0.002, bezel);
+      for (const dy of [-0.0105, 0.0105]) round(0.0024, 0.0015, edge - 0.0065, bar + dy, RIM + 0.006, rail, 6);
+    };
+    // A door's frame: one piece with round corners and bevelled edges, open in the middle.
+    const doorFrame = (w, h) => {
+      const outline = (path, w, h, r) => {
+        path.moveTo(-w / 2 + r, -h / 2); path.lineTo(w / 2 - r, -h / 2); path.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
+        path.lineTo(w / 2, h / 2 - r); path.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); path.lineTo(-w / 2 + r, h / 2);
+        path.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); path.lineTo(-w / 2, -h / 2 + r); path.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
+        return path;
+      };
+      const bevel = 0.0025, shape = outline(new THREE.Shape(), w - bevel * 2, h - bevel * 2, 0.008);
+      shape.holes.push(outline(new THREE.Path(), w - 0.06 + bevel * 2, h - 0.06 + bevel * 2, 0.014));
+      return new THREE.ExtrudeGeometry(shape, { depth: RIM - 0.002 - bevel, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 5 });
+    };
+    // Pressed vents: a dark slot under a small sloping hood.
+    const louvres = (x, y, w) => {
+      for (let i = 0; i < 4; i++) {
+        box(w + 0.004, 0.008, 0.001, x, y - 0.0025 + i * 0.017, FACE - 0.0002, cable);
+        add(new RoundedBoxGeometry(w + 0.008, 0.0095, 0.003, 1, 0.0012), panel, x, y + 0.0045 + i * 0.017, FACE + 0.0022).rotation.x = -0.5;
+      }
     };
     // Lockers below the seam: two in the front bay and a tall one in each bay behind it.
     const locker = (z, y, w, h, name) => {
-      const x = at(z);
+      const x = at(z), left = x - w / 2;
       box(w + 0.012, h + 0.012, 0.006, x, y, 0, cable);
-      box(w, h, 0.022, x, y, 0.002, panel);
-      box(w - 0.06, h - 0.06, 0.004, x, y, 0.024, shell);
-      for (const dy of [-1, 1]) box(0.014, 0.05, 0.012, x - w / 2 + 0.004, y + dy * (h / 2 - 0.07), 0.018, rail);
+      add(doorFrame(w, h), panel, x, y, 0.002);
+      box(w - 0.05, h - 0.05, FACE - 0.004, x, y, 0.004, shell);
+      for (const dx of [-1, 1]) for (const dy of [-1, 1]) round(0.0035, 0.0018, x + dx * (w / 2 - 0.015), y + dy * (h / 2 - 0.015), RIM - 0.0004, rail, 6);
+      // Hinges: a screwed leaf, and a barrel in three parts on the door's edge.
+      for (const dy of [-1, 1]) {
+        const hinge = y + dy * (h / 2 - 0.075);
+        box(0.022, 0.05, 0.002, left + 0.014, hinge, RIM - 0.0004, bezel);
+        for (const d of [-0.015, 0.015]) round(0.0028, 0.0015, left + 0.017, hinge + d, RIM + 0.0012, rail, 6);
+        add(new THREE.CylinderGeometry(0.0052, 0.0052, 0.056, 14), cable, left + 0.001, hinge, RIM);
+        for (const d of [-0.0195, 0, 0.0195]) add(new THREE.CylinderGeometry(0.0062, 0.0062, 0.0175, 14), rail, left + 0.001, hinge + d, RIM);
+      }
       handle(x + w / 2 - 0.052, y, x + w / 2);
-      for (let i = 0; i < 3; i++) box(w * 0.34, 0.006, 0.003, x, y - h / 2 + 0.06 + i * 0.016, 0.028, cable);
-      label(wall, name, x, y + h / 2 - 0.08, 0.028, w > 0.4 ? 0.19 : 0.16);
+      louvres(x, y - h / 2 + 0.052, w * 0.34);
+      if (h > 0.6) louvres(x, y + h / 2 - 0.185, w * 0.34);
+      label(wall, name, x, y + h / 2 - 0.08, FACE, w > 0.4 ? 0.19 : 0.16);
     };
     const first = side > 0 ? 1 : 3;
     locker(0.6, 0.78, 0.46, 0.42, `STORAGE ${first}`);
