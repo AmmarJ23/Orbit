@@ -631,6 +631,16 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const signal = new THREE.MeshStandardMaterial({ color: 0x0c2c66, roughness: 0.95 }); // Dark, or it looks like a light strip.
     const power = new THREE.MeshStandardMaterial({ color: 0x090c11, roughness: 0.8 });
     const LOOM = [[1.147, 0.0085, power], [1.122, 0.006, signal]]; // Radius round the seat, thickness, material.
+    // A block with its long top edges cut at an angle, for the junction boxes and the clamps.
+    const block = (w, h, d, cut, y, z, parent) => {
+      const outline = new THREE.Shape([[-d / 2, 0], [d / 2, 0], [d / 2, h - cut], [d / 2 - cut, h], [cut - d / 2, h], [-d / 2, h - cut]].map(point => new THREE.Vector2(...point)));
+      const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(outline, { depth: w, bevelEnabled: false }).translate(0, 0, -w / 2).rotateY(Math.PI / 2), bezel);
+      mesh.position.set(0, y, z);
+      parent.add(mesh);
+    };
+    // Data: a flat ribbon of thin strands with one coloured edge. Its shape sets it apart from the round cables.
+    const data = new THREE.MeshStandardMaterial({ color: 0x3a414c, roughness: 0.9 });
+    const RIBBON = { radius: 1.097, thick: 0.0021, strands: [0, 1, 2, 3, 4, 5].map(n => [(n - 2.5) * 0.0038, n ? data : signal]) };
     for (let i = 0; i < ends.length - 1; i++) {
       sheet([front[i], front[i + 1], back[i + 1], back[i]], above, panel);
       sheet([top[i], top[i + 1], floorLine[i + 1], floorLine[i]], seat, shell);
@@ -647,36 +657,60 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
         };
         along(thick, long - 0.05, 0, material);
         for (const end of [-1, 1]) along(thick + 0.0035, 0.016, end * (long / 2 - 0.037), bezel); // The nut where it enters the clamp.
+        for (const side of [-1, 1]) along(thick + 0.003, 0.012, side * 0.064, frame); // The gland where it enters the junction box.
       }
-      // Straps over both cables.
+      const flat = wallBetween(at(ends[i], RIBBON.radius, 0), at(ends[i + 1], RIBBON.radius, 0));
+      const reach = at(ends[i], RIBBON.radius, 0).distanceTo(at(ends[i + 1], RIBBON.radius, 0));
+      for (const [z, material] of RIBBON.strands) {
+        const strand = new THREE.Mesh(new THREE.CylinderGeometry(RIBBON.thick, RIBBON.thick, reach - 0.07, 8).rotateZ(Math.PI / 2), material);
+        strand.position.set(0, DECK.y + 0.0085, -z);
+        flat.add(strand);
+      }
+      for (const end of [-1, 1]) box(0.027, 0.009, 0.0275, end * (reach / 2 - 0.0315), DECK.y + 0.0095, 0, bezel, flat);
+      for (const side of [-1, 1]) box(0.012, 0.0085, 0.0265, side * 0.064, DECK.y + 0.0092, 0, frame, flat);
+      // Straps over the cables.
       const [a, b] = [at(ends[i], 1.1345, 0), at(ends[i + 1], 1.1345, 0)], straps = wallBetween(a, b);
       for (const x of [-0.25, 0.25].map(part => part * a.distanceTo(b))) {
-        box(0.016, 0.0265, 0.05, x, DECK.y + 0.0108, 0, bezel, straps);
-        box(0.016, 0.005, 0.078, x, DECK.y, 0, bezel, straps);
+        box(0.016, 0.0265, 0.078, x, DECK.y + 0.0108, 0.0135, bezel, straps);
+        box(0.016, 0.005, 0.107, x, DECK.y, 0.0147, bezel, straps);
         const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.004, 6), rail);
-        bolt.position.set(x, DECK.y + 0.0045, 0.032);
+        bolt.position.set(x, DECK.y + 0.0045, 0.0605);
         straps.add(bolt);
       }
       // The screen's own leads: from a junction box on the run, over the console's lip, into a socket
       // at the foot of the screen. In this frame z is 0 at the lip.
       const link = wallBetween(lip(ends[i]).setY(0), lip(ends[i + 1]).setY(0));
-      box(0.1, 0.031, 0.052, 0, DECK.y + 0.0135, 0.039, bezel, link);
-      box(0.088, 0.003, 0.042, 0, DECK.y + 0.0302, 0.039, frame, link);
-      box(0.1, 0.02, 0.035, 0, 0.8625, -0.0775, bezel, link); // Low, to keep clear of the soft keys.
+      block(0.12, 0.031, 0.073, 0.006, DECK.y - 0.002, 0.0495, link);
+      box(0.128, 0.006, 0.022, 0, DECK.y, 0.0835, frame, link); // Its foot.
+      box(0.108, 0.003, 0.056, 0, DECK.y + 0.0302, 0.0495, frame, link);
+      // Link lights on the front, one for each data cable.
+      box(0.034, 0.011, 0.003, 0, DECK.y + 0.0125, 0.0865, frame, link);
+      for (const x of [-0.008, 0.008]) box(0.007, 0.004, 0.002, x, DECK.y + 0.0125, 0.0885, led, link);
+      box(0.12, 0.02, 0.035, 0, 0.8625, -0.0775, bezel, link); // Low, to keep clear of the soft keys.
       const round = (radius, length, x, y, z, material, lying = false, sides = 18) => {
         const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, sides), material);
         mesh.position.set(x, y, z);
         if (lying) mesh.rotation.x = Math.PI / 2;
         link.add(mesh);
       };
-      for (const [x, thick, material] of [[-0.022, LOOM[0][1], power], [0.022, LOOM[1][1], signal]]) {
+      const lead = (x, thick, material, sides = 12) => {
         const path = [[0.83, 0.042], [0.846, 0.043], [0.869, 0.034], [0.876, 0.01], [0.868, -0.018], [0.8635, -0.036], [0.8635, -0.052]];
-        link.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path.map(([y, z]) => new THREE.Vector3(x, y, z))), 32, thick, 12), material));
+        link.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path.map(([y, z]) => new THREE.Vector3(x, y, z))), 32, thick, sides), material));
+      };
+      for (const [x, thick, material] of [[-0.034, LOOM[0][1], power], [-0.007, LOOM[1][1], signal]]) {
+        lead(x, thick, material);
         round(thick + 0.004, 0.008, x, DECK.y + 0.0345, 0.042, bezel); // Where it leaves the box.
         round(thick + 0.002, 0.018, x, 0.8635, -0.052, frame, true); // The plug, and its nut.
         round(thick + 0.003, 0.006, x, 0.8635, -0.0585, rail, true, 6);
       }
-      for (const x of [-0.043, 0.043]) round(0.0035, 0.003, x, 0.8635, -0.0595, rail, true, 6);
+      for (const x of [-0.049, 0.049]) {
+        for (const z of [0.0275, 0.0715]) round(0.0032, 0.0025, x, DECK.y + 0.0327, z, rail, false, 6); // The lid's screws.
+        round(0.0036, 0.004, x, DECK.y + 0.0045, 0.0902, rail, false, 6);
+      }
+      for (const [x, material] of RIBBON.strands) lead(0.027 + x, RIBBON.thick, material, 8);
+      box(0.03, 0.007, 0.013, 0.027, DECK.y + 0.0335, 0.042, bezel, link); // The ribbon's two connectors.
+      box(0.029, 0.0115, 0.02, 0.027, 0.8632, -0.0525, frame, link);
+      for (const x of [-0.053, 0.053]) round(0.0035, 0.003, x, 0.8635, -0.0595, rail, true, 6);
     }
     for (const az of edges) {
       const post = new THREE.Group();
@@ -685,9 +719,15 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       body.add(post);
       post.add(new THREE.Mesh(rib, frame));
       // The clamp: a screwed foot, and a block that holds the console's lip. z comes towards the seat.
-      box(0.104, 0.007, 0.15, 0, DECK.y + 0.001, 0.0, frame, post);
-      box(0.06, 0.041, 0.124, 0, DECK.y + 0.0235, -0.018, bezel, post);
-      for (const [x, z] of [[-0.038, 0.06], [0.038, 0.06]]) {
+      box(0.104, 0.007, 0.1605, 0, DECK.y + 0.001, 0.00525, frame, post);
+      block(0.06, 0.041, 0.1485, 0.008, DECK.y + 0.003, -0.00575, post);
+      box(0.0612, 0.0018, 0.1497, 0, DECK.y + 0.0225, -0.00575, cable, post); // The split between its two halves.
+      for (const x of [-0.019, 0.019]) {
+        const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.0048, 0.0048, 0.004, 6), rail);
+        bolt.position.set(x, DECK.y + 0.0458, 0.042);
+        post.add(bolt);
+      }
+      for (const [x, z] of [[-0.021, 0.078], [0.021, 0.078]]) {
         const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.005, 6), rail);
         bolt.position.set(x, DECK.y + 0.007, z);
         post.add(bolt);
