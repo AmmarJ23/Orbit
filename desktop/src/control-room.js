@@ -149,42 +149,131 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     body.add(mesh);
     return mesh;
   };
+  // One bar along a bent line, mitred at each bend. The line must lie in the plane that `normal` faces.
+  // `wide` is the size along that normal and `deep` the size towards the seat, where the edges are bevelled.
+  const bar = (line, normal, wide, deep, material = frame, bevel = 0) => {
+    const facing = normal.clone().normalize();
+    const along = line.slice(1).map((point, i) => point.clone().sub(line[i]).normalize());
+    const middle = line[line.length >> 1];
+    if (facing.clone().cross(along[along.length >> 1]).dot(EYE.clone().sub(middle)) < 0) facing.negate();
+    const w = wide / 2, d = deep / 2;
+    const profile = bevel ? [[-d, -w], [d - bevel, -w], [d, bevel - w], [d, w - bevel], [d - bevel, w], [-d, w]] : [[-d, -w], [d, -w], [d, w], [-d, w]];
+    const n = profile.length, position = [], index = [];
+    line.forEach((point, i) => {
+      const before = facing.clone().cross(along[i - 1] ?? along[i]), after = facing.clone().cross(along[i] ?? along[i - 1]);
+      const inward = before.clone().add(after).normalize();
+      inward.divideScalar(inward.dot(before)); // Keeps the bar's depth through the bend.
+      for (const [u, v] of profile) position.push(...point.clone().addScaledVector(inward, u).addScaledVector(facing, v).toArray());
+      if (i) for (let k = 0; k < n; k++) {
+        const a = (i - 1) * n + k, b = (i - 1) * n + (k + 1) % n;
+        index.push(a, b, b + n, a, b + n, a + n);
+      }
+    });
+    const last = (line.length - 1) * n;
+    for (let k = 1; k < n - 1; k++) index.push(0, k + 1, k, last, last + k, last + k + 1);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(position.length / 3 * 2), 2)); // Merging needs it.
+    geometry.setIndex(index);
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, material);
+    body.add(mesh);
+    return mesh;
+  };
   const arcBox = (az, r, y, w, h, d, material) => { const mesh = box(w, h, d, 0, 0, 0, material); mesh.position.copy(at(az, r, y)); mesh.rotation.y = -az; return mesh; };
 
+  const REAR = { x: 1.59, z: 0.29 }; // The canopy's last rib on each side: a straight post where the wall starts.
   // Shell behind the canopy: floor grating, ceiling, back and side walls.
   box(3.8, 0.04, 3.3, 0, -0.02, -0.15, floor);
-  box(3.5, 0.06, 1.95, 0, CEILING + 0.03, 0.5);
   box(3.5, CEILING, 0.06, 0, CEILING / 2, 1.45);
   for (const side of [-1, 1]) {
-    box(0.06, CEILING, 1.25, side * 1.64, CEILING / 2, 0.83);
-    // Wall ribs, a seam, a handrail on standoffs, and a strip where the wall meets the floor.
-    for (const z of [0.35, 0.9, 1.4]) box(0.08, CEILING, 0.08, side * 1.6, CEILING / 2, z, frame);
+    box(0.06, CEILING, 1.17, side * 1.64, CEILING / 2, REAR.z + 0.585);
+    // Wall ribs, a seam, a strip where the wall meets the floor and a cove under the ceiling. The
+    // canopy's rear post closes the front edge.
+    for (const z of [0.9, 1.4]) box(0.08, CEILING, 0.08, side * 1.6, CEILING / 2, z, frame);
     box(0.02, 0.02, 1.1, side * 1.6, 1.05, 0.85, frame);
-    box(0.04, 0.04, 0.9, side * 1.5, 1.72, 0.85, rail);
-    for (const z of [0.45, 1.25]) box(0.12, 0.025, 0.025, side * 1.56, 1.72, z, rail);
     box(0.02, 0.015, 1.1, side * 1.6, 0.03, 0.85, led);
+    box(0.04, 0.04, 1.1, side * 1.59, CEILING - 0.02, 0.85, frame);
+    // A round handrail that turns into the wall at both ends, with a bracket on the middle rib.
+    const hold = new THREE.CatmullRomCurve3([[1.61, 0.43], [1.54, 0.43], [1.505, 0.465], [1.505, 0.6], [1.505, 1.13], [1.505, 1.265], [1.54, 1.3], [1.61, 1.3]].map(([x, z]) => new THREE.Vector3(side * x, 1.72, z)));
+    body.add(new THREE.Mesh(new THREE.TubeGeometry(hold, 64, 0.018, 10), rail));
+    for (const z of [0.43, 1.3]) {
+      const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.012, 16).rotateZ(Math.PI / 2), bezel);
+      flange.position.set(side * 1.605, 1.72, z);
+      body.add(flange);
+    }
+    box(0.06, 0.03, 0.03, side * 1.535, 1.72, 0.9, bezel);
+    box(0.045, 0.05, 0.045, side * 1.505, 1.72, 0.9, bezel);
   }
-  for (const x of [-0.9, 0.9]) box(0.02, 0.012, 1.7, x, CEILING - 0.01, 0.55, ledSoft);
+  box(3.16, 0.03, 0.03, 0, CEILING - 0.015, 1.405, frame);
+  // Two ceiling lights in the Room lights colour: a tube between reflectors, in a tray with end caps.
+  // The tray is thin enough for the cables to pass under it.
+  for (const x of [-0.9, 0.9]) {
+    box(0.1, 0.006, 1.6, x, CEILING - 0.003, 0.54, bezel);
+    for (const side of [-1, 1]) {
+      box(0.008, 0.016, 1.6, x + side * 0.046, CEILING - 0.008, 0.54, rail);
+      box(0.024, 0.002, 1.56, x + side * 0.027, CEILING - 0.007, 0.54, ledSoft);
+      box(0.1, 0.017, 0.03, x, CEILING - 0.0085, 0.54 + side * 0.8, bezel);
+    }
+    box(0.022, 0.01, 1.56, x, CEILING - 0.011, 0.54, led);
+  }
 
   // Canopy: six ribs from the sill to the ceiling, bowed out at mid height, so the panes are facets.
   const ribs = [-100, -60, -20, 20, 60, 100].map(deg);
   const sill = az => at(az, SILL.r, SILL.y);
-  const top = az => Math.abs(az) > deg(80) ? new THREE.Vector3(Math.sign(az) * 1.56, CEILING, 0.32) : new THREE.Vector3(0.95 * az / deg(60), CEILING, -0.45);
+  const top = az => new THREE.Vector3(0.95 * az / deg(60), CEILING, -0.45);
   const mid = az => sill(az).lerp(top(az), 0.5).add(new THREE.Vector3(Math.sin(az), 0.1, -Math.cos(az)).multiplyScalar(0.24));
-  const points = ribs.map(az => [sill(az), mid(az), top(az)]);
+  const post = az => [SILL.y, mid(0).y, CEILING].map(y => new THREE.Vector3(Math.sign(az) * REAR.x, y, REAR.z));
+  const isPost = az => Math.abs(az) > deg(80);
+  const points = ribs.map(az => isPost(az) ? post(az) : [sill(az), mid(az), top(az)]);
   const glass = [];
   const quad = (a, b, c, d) => glass.push(...a.toArray(), ...b.toArray(), ...c.toArray(), ...a.toArray(), ...c.toArray(), ...d.toArray());
+  // Each rib and each level rail is one mitred bar in a dark seal that holds the panes. The ribs are
+  // the deepest, so the rails end inside them.
+  const UP = new THREE.Vector3(0, 1, 0);
+  const seal = (line, normal, wide) => bar(line, normal, wide, 0.02, cable);
+  const [sills, mids, tops] = [0, 1, 2].map(level => points.map(rib => rib[level]));
+  bar(sills, UP, 0.06, 0.1, frame, 0.012);
+  bar(mids, UP, 0.045, 0.05, frame, 0.01);
+  bar(tops, UP, 0.08, 0.09, frame, 0.012);
+  seal(sills, UP, 0.1); seal(mids, UP, 0.075); seal(tops, UP, 0.12);
+  const toward = (from, to, distance) => from.clone().addScaledVector(to.clone().sub(from).normalize(), distance);
+  const boltShape = new THREE.CylinderGeometry(0.006, 0.006, 0.006, 6).rotateX(Math.PI / 2);
   points.forEach(([s, m, t], i) => {
-    beam(s, m, 0.07); beam(m, t, 0.07);
+    const upright = isPost(ribs[i]);
+    const across = upright ? Z : m.clone().sub(s).cross(t.clone().sub(m)).normalize();
+    bar([upright ? s.clone().setY(0) : s, m, t], across, 0.07, 0.09, frame, 0.014);
+    seal([s, m, t], across, 0.1);
+    // Joints: a sleeve over the bend, a foot on the sill and a cap under the ceiling, each bolted.
+    const sleeve = (line, bolts) => {
+      bar(line, across, 0.088, 0.108, panel, 0.014);
+      for (const [from, to, distance] of bolts) {
+        const inward = across.clone().cross(to.clone().sub(from)).normalize();
+        const spot = toward(from, to, distance);
+        if (inward.dot(EYE.clone().sub(spot)) < 0) inward.negate();
+        for (const side of [-0.02, 0.02]) {
+          const bolt = new THREE.Mesh(boltShape, rail);
+          bolt.position.copy(spot).addScaledVector(inward, 0.055).addScaledVector(across, side);
+          bolt.quaternion.setFromUnitVectors(Z, inward);
+          body.add(bolt);
+        }
+      }
+    };
+    sleeve([toward(m, s, 0.08), m, toward(m, t, 0.08)], [[m, s, 0.06], [m, t, 0.06]]);
+    sleeve([toward(s, m, 0.02), toward(s, m, 0.12)], [[s, m, 0.095]]);
+    sleeve([toward(t, m, 0.02), toward(t, m, 0.12)], [[t, m, 0.095]]);
     const next = points[i + 1];
     if (!next) return;
-    beam(s, next[0], 0.06); beam(m, next[1], 0.045); beam(t, next[2], 0.08);
+    // Sockets where the middle rail meets the ribs.
+    for (const [from, to] of [[m, next[1]], [next[1], m]]) bar([from, toward(from, to, 0.1)], UP, 0.058, 0.064, panel, 0.01);
     quad(s, next[0], next[1], m); quad(m, next[1], next[2], t);
-    // A lit strip along the inside of the sill.
-    const a = s.clone().multiplyScalar(0.985), b = next[0].clone().multiplyScalar(0.985);
-    a.y = b.y = SILL.y + 0.035;
-    beam(a, b, 0.018, led);
   });
+  // A lit strip along the inside of the sill.
+  bar(sills.map(point => new THREE.Vector3(point.x * 0.985, SILL.y + 0.035, point.z * 0.985)), UP, 0.018, 0.018, led);
+  // The ceiling follows the canopy's top rail, so no corner of it shows outside the panes.
+  const ceiling = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([...tops, { x: 1.7, z: REAR.z }, { x: 1.7, z: 1.48 }, { x: -1.7, z: 1.48 }, { x: -1.7, z: REAR.z }].map(({ x, z }) => new THREE.Vector2(x, z)))).rotateX(Math.PI / 2), shell);
+  ceiling.position.y = CEILING;
+  body.add(ceiling);
   const glassGeometry = new THREE.BufferGeometry();
   glassGeometry.setAttribute('position', new THREE.Float32BufferAttribute(glass, 3));
   body.add(new THREE.Mesh(glassGeometry, new THREE.MeshBasicMaterial({ color: 0x9cc8ff, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false })));
@@ -297,13 +386,18 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     groups: [{ ...PANELS.right[0], x: 22, y: 36, w: 256, h: 734, columns: 2, scale: 1.2 }],
   });
 
-  // Cable bundles from the overhead panel across the ceiling and down the back corners.
-  for (const side of [-1, 1]) for (const offset of [0, 0.05]) {
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(side * (0.5 + offset), CEILING - 0.05, 0.3), new THREE.Vector3(side * (1.2 + offset), CEILING - 0.07, 0.9),
-      new THREE.Vector3(side * (1.55 - offset), CEILING - 0.3, 1.38), new THREE.Vector3(side * (1.55 - offset), 0.05, 1.38),
-    ]);
-    body.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.018, 5), cable));
+  // Cable pairs from a plug on the overhead panel's rear edge, clipped along the ceiling and down the
+  // back corners into a junction box.
+  for (const side of [-1, 1]) {
+    const run = shift => new THREE.CatmullRomCurve3([
+      [0.5, 2.39, 0.16], [0.5, 2.412, 0.3], [0.62, 2.412, 0.5], [1.2, 2.412, 1.08], [1.42, 2.4, 1.28], [1.5, 2.3, 1.385], [1.5, 2.1, 1.395], [1.5, 1.1, 1.395], [1.5, 0.2, 1.395],
+    ].map(([x, y, z]) => new THREE.Vector3(side * (x + shift), y, z)));
+    for (const shift of [-0.026, 0.026]) body.add(new THREE.Mesh(new THREE.TubeGeometry(run(shift), 96, 0.018, 8), cable));
+    box(0.14, 0.06, 0.07, side * 0.5, 2.392, 0.17, bezel);
+    for (const [x, z] of [[0.76, 0.64], [1.1, 0.98]]) box(0.1, 0.062, 0.03, side * x, CEILING - 0.031, z, bezel).rotation.y = side * Math.PI / 4;
+    for (const y of [2.0, 1.3, 0.6]) box(0.112, 0.03, 0.055, side * 1.5, y, 1.394, bezel);
+    box(0.15, 0.22, 0.08, side * 1.48, 0.17, 1.38, panel);
+    box(0.12, 0.012, 0.004, side * 1.48, 0.24, 1.339, led);
   }
 
   // Terminals. Console screens sit in one shared housing: a back panel, a top cap and a bottom lip
