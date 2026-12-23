@@ -336,7 +336,7 @@ Corrected on 2026-12-04: the control room is a first-person room, not a list pan
   - Left: the notes board. It shows up to eight notes as cards in clips, the pinned notes first, then the latest edits. Select a card to open the note over the room. Free clips stay empty.
   - The header and the footer of a board open **Tasks** or **Notes** over the room. The footer says how many items do not fit.
   - Changed on 2026-12-23: these views first left the room, which broke the flow. Now they lie over it. Press Esc, click beside the view, or select **Agents** to go back to your seat. Select a task's title in the view to leave the room and fly to its planet.
-  - Back wall: a closed airlock door with a porthole, added on 2026-12-23 when the view became free to turn all the way round.
+  - Back wall: a closed airlock door with a porthole, added on 2026-12-23 when the view became free to turn all the way round. The wall then moved back 70 cm, with one more bay with a tall locker on each side and a longer skylight. `BACK` in `control-room.js` sets where it stands.
   - The door, lockers, a fire extinguisher, an oxygen box, a torch, and two short handrails are decoration.
 - **Settings panels**, added on 2026-12-22: the controls on the overhead panel, the pedestal, and the side consoles are the settings. Before this, they were decoration. `desktop/src/room-settings.js` says which setting is where, and `desktop/src/room-controls.js` builds the hardware.
   - Overhead: **SKY**, **CARDS**, **DISPLAY**, **PROBES**, **ROOM**, and **AGENTS**. The **ASK** and **FAIL** lamps show the real sessions.

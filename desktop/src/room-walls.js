@@ -33,13 +33,13 @@ export function missionRows(tasks, height = BOARD.tex[1]) {
   return { rows, hidden: tasks.length - filled.reduce((sum, group) => sum + group.count, 0) };
 }
 
-export function createRoomWalls({ body, materials, boards, tools, tracked }) {
+export function createRoomWalls({ body, back, materials, boards, tools, tracked }) {
   const { panel, frame, bezel, rail, cable, shell } = materials;
   const { INK, FONT, clip, sharpen, screenCanvas, scanlines } = tools;
   const [W, H] = BOARD.tex;
 
   // Stencilled labels share one sheet, so they merge into one mesh.
-  const LABELS = ['STORAGE 1', 'STORAGE 2', 'STORAGE 3', 'STORAGE 4', 'SUITS', 'TOOLS', 'FIRE', 'OXYGEN', 'AIRLOCK'];
+  const LABELS = ['STORAGE 1', 'STORAGE 2', 'STORAGE 3', 'STORAGE 4', 'SUITS', 'TOOLS', 'FIRE', 'OXYGEN', 'AIRLOCK', 'STORAGE 5', 'STORAGE 6'];
   const SHEET_ROWS = 16; // Room for more labels; the sheet is 64 units a row.
   const sheet = Object.assign(document.createElement('canvas'), { width: 512, height: SHEET_ROWS * 64 });
   const g = sheet.getContext('2d');
@@ -86,7 +86,7 @@ export function createRoomWalls({ body, materials, boards, tools, tracked }) {
     glass.userData.action = { type: kind };
     meshes[kind] = { glass, surface };
 
-    // Lockers below the seam: two in the front bay and a tall one behind the rib.
+    // Lockers below the seam: two in the front bay and a tall one in each bay behind it.
     const locker = (z, y, w, h, name) => {
       const x = at(z), latch = x + w / 2 - 0.045;
       box(w + 0.012, h + 0.012, 0.006, x, y, 0, cable);
@@ -102,6 +102,7 @@ export function createRoomWalls({ body, materials, boards, tools, tracked }) {
     locker(0.6, 0.78, 0.46, 0.42, `STORAGE ${first}`);
     locker(0.6, 0.31, 0.46, 0.42, `STORAGE ${first + 1}`);
     locker(1.15, 0.545, 0.34, 0.89, side > 0 ? 'TOOLS' : 'SUITS');
+    locker(1.73, 0.545, 0.48, 0.89, side > 0 ? 'STORAGE 5' : 'STORAGE 6');
 
     // A short handrail in the back bay.
     const gx = at(1.15);
@@ -147,7 +148,7 @@ export function createRoomWalls({ body, materials, boards, tools, tracked }) {
   // The airlock door in the middle of the back wall, closed. In this group z points into the room.
   {
     const wall = new THREE.Group();
-    wall.position.z = 1.42;
+    wall.position.z = back;
     wall.rotation.y = Math.PI;
     body.add(wall);
     const add = (geometry, material, x, y, z) => { const mesh = new THREE.Mesh(geometry, material); mesh.position.set(x, y, z); wall.add(mesh); return mesh; };

@@ -187,23 +187,25 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const arcBox = (az, r, y, w, h, d, material) => { const mesh = box(w, h, d, 0, 0, 0, material); mesh.position.copy(at(az, r, y)); mesh.rotation.y = -az; return mesh; };
 
   const REAR = { x: 1.59, z: 0.29 }; // The canopy's last rib on each side: a straight post where the wall starts.
+  const BACK = 2.12; // The back wall's inner face. The door, floor, ceiling, skylight and cables follow it.
+  const FLANK = { length: BACK - REAR.z, z: (BACK + REAR.z) / 2 };
   // Shell behind the canopy: floor grating, ceiling, back and side walls.
-  box(3.8, 0.04, 3.3, 0, -0.02, -0.15, floor);
-  box(3.5, CEILING, 0.06, 0, CEILING / 2, 1.45);
+  box(3.8, 0.04, BACK + 1.88, 0, -0.02, (BACK - 1.72) / 2, floor);
+  box(3.5, CEILING, 0.06, 0, CEILING / 2, BACK + 0.03);
   for (const side of [-1, 1]) {
-    box(0.06, CEILING, 1.17, side * 1.64, CEILING / 2, REAR.z + 0.585);
+    box(0.06, CEILING, FLANK.length, side * 1.64, CEILING / 2, FLANK.z);
     // Wall ribs, a seam, a strip where the wall meets the floor and a cove under the ceiling. The
     // canopy's rear post closes the front edge.
-    for (const z of [0.9, 1.4]) box(0.08, CEILING, 0.08, side * 1.6, CEILING / 2, z, frame);
-    box(0.02, 0.02, 1.1, side * 1.6, 1.05, 0.85, frame);
-    box(0.02, 0.015, 1.1, side * 1.6, 0.03, 0.85, led);
-    box(0.04, 0.04, 1.1, side * 1.59, CEILING - 0.02, 0.85, frame);
+    for (const z of [0.9, 1.4, BACK - 0.02]) box(0.08, CEILING, 0.08, side * 1.6, CEILING / 2, z, frame);
+    box(0.02, 0.02, FLANK.length, side * 1.6, 1.05, FLANK.z, frame);
+    box(0.02, 0.015, FLANK.length, side * 1.6, 0.03, FLANK.z, led);
+    box(0.04, 0.04, FLANK.length, side * 1.59, CEILING - 0.02, FLANK.z, frame);
   }
-  box(3.16, 0.03, 0.03, 0, CEILING - 0.015, 1.405, frame);
+  box(3.16, 0.03, 0.03, 0, CEILING - 0.015, BACK - 0.015, frame);
   // The back wall has the side walls' trim.
-  for (const x of [-0.55, 0.55]) box(0.08, CEILING, 0.05, x, CEILING / 2, 1.4, frame);
-  box(3.12, 0.02, 0.02, 0, 1.05, 1.415, frame);
-  box(3.12, 0.015, 0.02, 0, 0.03, 1.415, led);
+  for (const x of [-0.55, 0.55]) box(0.08, CEILING, 0.05, x, CEILING / 2, BACK - 0.02, frame);
+  box(3.12, 0.02, 0.02, 0, 1.05, BACK - 0.005, frame);
+  box(3.12, 0.015, 0.02, 0, 0.03, BACK - 0.005, led);
   // Canopy: six ribs from the sill to the ceiling, bowed out at mid height, so the panes are facets.
   const ribs = [-100, -60, -20, 20, 60, 100].map(deg);
   const sill = az => at(az, SILL.r, SILL.y);
@@ -258,13 +260,14 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // A lit strip along the inside of the sill.
   bar(sills.map(point => new THREE.Vector3(point.x * 0.985, SILL.y + 0.035, point.z * 0.985)), UP, 0.018, 0.018, led);
   // Skylight: one long eight-sided pane in a slim frame.
-  const skylight = [[-1, -0.5], [1, -0.5], [1.3, -0.24], [1.3, 0.24], [1, 0.5], [-1, 0.5], [-1.3, 0.24], [-1.3, -0.24]].map(([x, z]) => new THREE.Vector3(x, CEILING, 0.8 + z));
+  const near = 0.3, far = BACK - 0.12;
+  const skylight = [[-1, near], [1, near], [1.3, near + 0.26], [1.3, far - 0.26], [1, far], [-1, far], [-1.3, far - 0.26], [-1.3, near + 0.26]].map(([x, z]) => new THREE.Vector3(x, CEILING, z));
   bar(skylight, UP, 0.05, 0.05, frame, 0.014, true);
   bar(skylight, UP, 0.02, 0.075, cable, 0, true);
   for (const [a, b, c, d] of [[0, 1, 4, 5], [1, 2, 3, 4], [5, 6, 7, 0]]) quad(skylight[a], skylight[b], skylight[c], skylight[d]);
   // The ceiling follows the canopy's top rail, so no corner of it shows outside the panes.
   const flat = ({ x, z }) => new THREE.Vector2(x, z);
-  const outline = new THREE.Shape([...tops, { x: 1.7, z: REAR.z }, { x: 1.7, z: 1.48 }, { x: -1.7, z: 1.48 }, { x: -1.7, z: REAR.z }].map(flat));
+  const outline = new THREE.Shape([...tops, { x: 1.7, z: REAR.z }, { x: 1.7, z: BACK + 0.06 }, { x: -1.7, z: BACK + 0.06 }, { x: -1.7, z: REAR.z }].map(flat));
   outline.holes.push(new THREE.Path(skylight.map(flat)));
   const ceiling = new THREE.Mesh(new THREE.ShapeGeometry(outline).rotateX(Math.PI / 2), shell);
   ceiling.position.y = CEILING;
@@ -387,16 +390,16 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     // Along the canopy edge and the wall, so the middle of the ceiling stays clear. Each point has the
     // direction in which the pair lies side by side.
     const run = shift => new THREE.CatmullRomCurve3([
-      [0.67, 2.29, -0.34, 0, -1], [0.77, 2.306, -0.33, 0.203, -0.979], [0.861, 2.343, -0.301, 0.415, -0.91], [0.943, 2.379, -0.251, 0.607, -0.794], [1.016, 2.395, -0.182, 0.756, -0.654], [1.186, 2.395, 0.007, 0.756, -0.654], [1.39, 2.395, 0.245, 0.756, -0.654], [1.452, 2.395, 0.37, 0.93, -0.36], [1.47, 2.395, 0.54, 1, 0], [1.47, 2.395, 1.2, 1, 0],
-      [1.48, 2.37, 1.33, 1, 0], [1.5, 2.25, 1.39, 1, 0], [1.5, 2.1, 1.395, 1, 0], [1.5, 1.1, 1.395, 1, 0], [1.5, 0.2, 1.395, 1, 0],
+      [0.67, 2.29, -0.34, 0, -1], [0.77, 2.306, -0.33, 0.203, -0.979], [0.861, 2.343, -0.301, 0.415, -0.91], [0.943, 2.379, -0.251, 0.607, -0.794], [1.016, 2.395, -0.182, 0.756, -0.654], [1.186, 2.395, 0.007, 0.756, -0.654], [1.39, 2.395, 0.245, 0.756, -0.654], [1.452, 2.395, 0.37, 0.93, -0.36], [1.47, 2.395, 0.54, 1, 0], [1.47, 2.395, BACK - 0.22, 1, 0],
+      [1.48, 2.37, BACK - 0.09, 1, 0], [1.5, 2.25, BACK - 0.03, 1, 0], [1.5, 2.1, BACK - 0.025, 1, 0], [1.5, 1.1, BACK - 0.025, 1, 0], [1.5, 0.2, BACK - 0.025, 1, 0],
     ].map(([x, y, z, nx, nz]) => new THREE.Vector3(side * (x + nx * shift), y, z + nz * shift)));
     for (const shift of [-0.026, 0.026]) body.add(new THREE.Mesh(new THREE.TubeGeometry(run(shift), 160, 0.018, 8), cable));
     box(0.06, 0.046, 0.13, side * 0.69, 2.288, -0.34, bezel).rotation.x = deg(-10);
     for (const [x, z] of [[1.08, -0.112], [1.3, 0.14]]) box(0.1, 0.055, 0.03, side * x, CEILING - 0.05, z, bezel).rotation.y = side * 0.713;
-    for (const z of [0.72, 1.1]) box(0.1, 0.055, 0.03, side * 1.47, CEILING - 0.05, z, bezel);
-    for (const y of [2.0, 1.3, 0.6]) box(0.112, 0.03, 0.055, side * 1.5, y, 1.394, bezel);
-    box(0.15, 0.22, 0.08, side * 1.48, 0.17, 1.38, panel);
-    box(0.12, 0.012, 0.004, side * 1.48, 0.24, 1.339, led);
+    for (const z of [0.72, 1.2, 1.7]) box(0.1, 0.055, 0.03, side * 1.47, CEILING - 0.05, z, bezel);
+    for (const y of [2.0, 1.3, 0.6]) box(0.112, 0.03, 0.055, side * 1.5, y, BACK - 0.026, bezel);
+    box(0.15, 0.22, 0.08, side * 1.48, 0.17, BACK - 0.04, panel);
+    box(0.12, 0.012, 0.004, side * 1.48, 0.24, BACK - 0.081, led);
   }
 
   // Terminals. Console screens sit in one shared housing: a back panel, a top cap and a bottom lip
@@ -1270,7 +1273,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     return `${states}|${offScreen()}|${states.includes('waiting') ? beat(time) : ''}`;
   }
   const walls = createRoomWalls({
-    body, boards, materials: { panel, frame, bezel, rail, cable, shell }, tracked: () => targetId,
+    body, boards, back: BACK, materials: { panel, frame, bezel, rail, cable, shell }, tracked: () => targetId,
     tools: { INK, FONT, clip, sharpen, screenCanvas, scanlines },
   });
   const displays = [
