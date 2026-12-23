@@ -618,7 +618,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   }
 
   // Free look from the seat: yaw and pitch in the room's own frame, eased. The view never rolls.
-  const look = { yaw: 0, pitch: REST_PITCH, yawTo: 0, pitchTo: REST_PITCH, zoom: 1, zoomTo: 1 };
+  const look = { yaw: 0, pitch: REST_PITCH, yawTo: 0, pitchTo: REST_PITCH };
+  // Zoom enlarges a part of that view and leaves the head still: turning towards the pointer would
+  // spin the picture when you look up or down. `size` is the part's share of the whole view (1 is all
+  // of it), and x and y are its centre, from -1 to 1 across the whole view.
+  const crop = { size: 1, x: 0, y: 0, sizeTo: 1, xTo: 0, yTo: 0 };
+  let viewSize = [1, 1]; // CSS pixels.
   const eyeWorld = new THREE.Vector3();
   const lookAt = new THREE.Vector3();
   const roomUp = new THREE.Vector3();
@@ -626,11 +631,11 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const k = 1 - Math.exp(-delta * 8);
     look.yaw += (look.yawTo - look.yaw) * k;
     look.pitch += (look.pitchTo - look.pitch) * k;
-    if (look.zoom !== look.zoomTo) {
-      look.zoom += (look.zoomTo - look.zoom) * k;
-      if (Math.abs(look.zoomTo - look.zoom) < 0.002) look.zoom = look.zoomTo;
-      camera.fov = fovAt(look.zoom);
-      camera.updateProjectionMatrix();
+    if (crop.size !== crop.sizeTo || crop.x !== crop.xTo || crop.y !== crop.yTo) {
+      // One pace for all three keeps the point under the pointer in place on the way.
+      const left = Math.max(...['size', 'x', 'y'].map(part => Math.abs(crop[`${part}To`] - crop[part])));
+      for (const part of ['size', 'x', 'y']) crop[part] = left < 0.0005 ? crop[`${part}To`] : crop[part] + (crop[`${part}To`] - crop[part]) * k;
+      showCrop();
     }
     eyeWorld.copy(EYE).multiplyScalar(S);
     room.localToWorld(eyeWorld);
@@ -645,20 +650,31 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     look.yawTo = THREE.MathUtils.clamp(look.yawTo + yaw, -1.75, 1.75);
     look.pitchTo = THREE.MathUtils.clamp(look.pitchTo + pitch, -1.15, 1.53);
   }
-  const drag = (dx, dy) => lookBy(-dx * 0.004 / look.zoom, dy * 0.003 / look.zoom);
-  // Zoom narrows the view, so the room is drawn larger and not only enlarged. The view turns with it
-  // to keep the point under the pointer in place.
-  const slope = zoom => Math.tan(deg(FOV / 2)) / zoom;
-  const fovAt = zoom => THREE.MathUtils.radToDeg(2 * Math.atan(slope(zoom)));
+  const slope = size => Math.tan(deg(FOV / 2)) * size;
+  function showCrop() {
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(slope(crop.size)));
+    camera.setViewOffset(camera.aspect, 1, crop.x / crop.size / 2 * camera.aspect, -crop.y / crop.size / 2, camera.aspect, 1);
+  }
+  // Moves the crop, and gives back what would take it past the edge of the whole view.
+  function moveCrop(x, y) {
+    const most = 1 - crop.sizeTo;
+    crop.xTo = THREE.MathUtils.clamp(x, -most, most);
+    crop.yTo = THREE.MathUtils.clamp(y, -most, most);
+    return [x - crop.xTo, y - crop.yTo];
+  }
+  // While zoomed in, a drag slides the crop with the hand; at its edge the head turns.
+  function drag(dx, dy) {
+    const [w, h] = viewSize;
+    const [x, y] = moveCrop(crop.xTo - dx * 2 / w * crop.sizeTo, crop.yTo + dy * 2 / h * crop.sizeTo);
+    lookBy(x * w / 2 * 0.004, y * h / 2 * 0.003);
+  }
   function zoomBy(factor, pointer) {
-    const before = slope(look.zoomTo) / camera.zoom;
-    look.zoomTo = THREE.MathUtils.clamp(look.zoomTo * factor, 1, MAX_ZOOM);
-    const after = slope(look.zoomTo) / camera.zoom;
-    if (after === before) return;
+    const before = crop.sizeTo;
+    crop.sizeTo = THREE.MathUtils.clamp(before / factor, 1 / MAX_ZOOM, 1);
+    const change = before - crop.sizeTo;
+    if (!change) return;
     settle = DETAIL_WAIT;
-    if (!pointer) return;
-    const shift = at => Math.atan(at * before) - Math.atan(at * after);
-    lookBy(shift(pointer.x * camera.aspect) / Math.max(0.3, Math.cos(look.pitchTo)), shift(pointer.y));
+    moveCrop(crop.xTo + (pointer?.x ?? 0) * change, crop.yTo + (pointer?.y ?? 0) * change);
   }
   // Screen detail follows the zoom: as many canvas pixels as the window shows, up to three for each
   // drawing unit. It changes once the zoom stops, because each larger upload stalls WebKit.
@@ -669,8 +685,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   function fitDetail(delta, renderer) {
     if (settle > 0 && (settle -= delta) > 0) return;
     const [least, most] = detailRange;
-    const shown = renderer.domElement.height * camera.zoom / (2 * slope(look.zoomTo)) / CONSOLE.r; // Pixels a metre.
-    const needed = look.zoomTo > 1.1 ? Math.ceil(shown / (PLANET.tex[0] / PLANET.w) - 0.1) : 1;
+    const shown = renderer.domElement.height * camera.zoom / (2 * slope(crop.sizeTo)) / CONSOLE.r; // Pixels a metre.
+    const needed = crop.sizeTo < 1 / 1.1 ? Math.ceil(shown / (PLANET.tex[0] / PLANET.w) - 0.1) : 1;
     detail = THREE.MathUtils.clamp(needed, least, most);
   }
 
@@ -1375,7 +1391,11 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // Draws the planet feed. The screen it lands on is hidden for that pass.
   let odd = false;
   function render(renderer) {
-    if (room.visible) fitDetail(frameTime, renderer);
+    if (room.visible) {
+      const { width, height } = renderer.domElement, ratio = renderer.getPixelRatio();
+      viewSize = [width / ratio, height / ratio];
+      fitDetail(frameTime, renderer);
+    }
     if (!room.visible || !targetId || fitted === 'board' || !frustum.intersectsObject(planetScreen.glass)) return;
     odd = !odd;
     if (!odd) return;
@@ -1485,7 +1505,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     show(value) {
       if (value) {
         place();
-        look.yaw = look.yawTo = 0; look.pitch = look.pitchTo = REST_PITCH; look.zoom = look.zoomTo = 1;
+        look.yaw = look.yawTo = 0; look.pitch = look.pitchTo = REST_PITCH;
+        Object.assign(crop, { size: 1, x: 0, y: 0, sizeTo: 1, xTo: 0, yTo: 0 });
         detail = detailRange[0]; settle = 0;
         override = picked = null; page = 0;
         roomControls.sync();
@@ -1497,7 +1518,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       power = Infinity;
       energise();
       camera.fov = value ? FOV : savedFov;
-      camera.updateProjectionMatrix();
+      camera.clearViewOffset(); // Also updates the projection.
       room.visible = value;
     },
     // The world point just outside the room, for the camera to fly to before stepping in.
