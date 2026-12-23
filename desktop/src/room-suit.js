@@ -1,6 +1,6 @@
 // The space suit on its rack. It takes its shape from two films: the cloth, the hard chest yoke, the wide
 // neck ring and the chest module from Interstellar, and the slim fit, the coloured panels, the helmet lamp,
-// the sun visor and the wrist computer from The Martian. The boots are the ones from Interstellar.
+// the sun visor and the wrist computer from The Martian. The trousers and the boots are the ones from Interstellar.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -236,10 +236,10 @@ export function buildSuit(put, { rail, bezel, cable, dark, sheen, lit, amber, in
   // A soft shadow under an edge: dark at the edge, gone after `reach`.
   const under = (t, edge, reach, depth = 0.5) => t < edge ? 1 : 1 - depth * (1 - step(t, edge, edge + reach));
   // One mesh for the trunk, the shoulders and the hips. It ends under the blue bands on the arms and the
-  // thighs, where the skins of the limbs start.
-  const CUT = { arm: 0.45, leg: 0.355 };
+  // ribbed bands above the knees, where the skins of the limbs start.
+  const CUT = { arm: 0.45, leg: 0.437 };
   const ends = [...arms.map(limb => [limb, CUT.arm]), ...legs.map(limb => [limb, CUT.leg])].map(([limb, t]) => ({ limb, from: limb.point(t), way: limb.point(t + 0.01).sub(limb.point(t)).normalize() }));
-  const middle = mould(whole, new THREE.Box3(V(-0.33, 0.66, -0.15), V(0.33, 1.55, 0.15)), 0.0105, point => ends.every(({ limb, from, way }) => point.clone().sub(from).dot(way) < 0 || limb.distance(point.x, point.y, point.z) > 0.008));
+  const middle = mould(whole, new THREE.Box3(V(-0.33, 0.6, -0.15), V(0.33, 1.55, 0.15)), 0.0105, point => ends.every(({ limb, from, way }) => point.clone().sub(from).dot(way) < 0 || limb.distance(point.x, point.y, point.z) > 0.008));
   const { position } = middle.attributes;
   middle.userData.shades = Array.from({ length: position.count }, (_, i) => {
     const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
@@ -363,18 +363,27 @@ export function buildSuit(put, { rail, bezel, cable, dark, sheen, lit, amber, in
     [[-0.029, 0.8], [-0.0097, 0.95], [0.0097, 1], [0.029, 0.92]].forEach(([z, long]) => finger(0.0098, [0, -0.076, z], [-s * 0.003, -0.076 - 0.036 * long, z], [-s * 0.014, -0.076 - 0.063 * long, z], [-s * 0.03, -0.076 - 0.08 * long, z]));
     finger(0.0112, [0, -0.026, 0.032], [-s * 0.007, -0.056, 0.05], [-s * 0.014, -0.088, 0.052]);
 
-    // The leg, with ribs above and below the knee pad.
-    const leg = joined(legs[side], whole);
-    place(skin(legs[side], { top: 0.33, across: 28, down: 60, shade: (a, t) => under(t, 0.367, 0.03, 0.35) * (1 - (1 - under(t, 0.6, 0.04, 0.4)) * (1 - step(away(a), 0.8, 1.1))) * under(1 - t, 0.2, 0.05, 0.5) }), cloth);
-    place(skin(leg.plain, { ...facing(FRONT, 1), top: a => 0.475 + 0.02 * away(a) ** 2, bottom: a => 0.61 - 0.03 * away(a) ** 2, off: 0.012, across: 14, down: 12 }), hard);
-    place(skin(leg, { top: 0.325, bottom: 0.367, off: 0.004, across: 36, down: 4 }), blue);
-    // A pocket on the thigh, held by a strap.
-    mount(leg, outer - s * 0.45, 0.235, 0.004, pad(0.078, 0.112, 0.022, 0.008), cloth);
-    mount(leg, outer - s * 0.45, 0.2, 0.0165, pad(0.08, 0.036, 0.005, 0.002), hard);
-    mount(leg, outer - s * 0.45, 0.213, 0.0205, pad(0.014, 0.012, 0.004, 0.0015), rail);
+    // The leg: soft cloth, with a panel from the hip to the knee on the outer side and blue piping on
+    // the panel's seams.
+    const leg = joined(legs[side], whole), ribbed = (surface, pitch, height) => (angle, t, off = 0) => surface(angle, t, off + (off > 0 ? height * Math.cos(t / pitch * Math.PI * 2) : 0));
+    place(skin(legs[side], { top: 0.415, across: 28, down: 52, shade: (a, t) => under(t, 0.47, 0.03, 0.35) * under(t, 0.67, 0.03, 0.35) * under(1 - t, 0.2, 0.05, 0.5) }), cloth);
+    place(skin(leg, { ...facing(outer, 1.22), top: 0.004, bottom: 0.43, off: 0.0035, across: 26, down: 40 }), cloth);
+    for (const edge of [-1.22, 1.22]) place(skin(leg, { ...facing(outer + edge, 0.034), top: 0.003, bottom: 0.43, off: 0.0056, across: 6, down: 40 }), blue);
+    // The knee: a domed cap between two ribbed bands.
+    for (const [top, bottom] of [[0.4, 0.484], [0.602, 0.678]]) place(skin(ribbed(leg.plain, 0.0105, 0.0009), { top, bottom, off: 0.0072, across: 36, down: 64 }), cloth);
+    const [low, high] = [0.542, 0.068], round = a => high * (1 - Math.min(1, Math.abs((a - FRONT) / 1.08)) ** 3.2) ** (1 / 3.2);
+    const dome = (angle, t, off = 0) => leg.plain(angle, t, off + (off > 0 ? 0.011 * Math.max(0, 1 - ((angle - FRONT) / 1.08) ** 2) * Math.max(0, 1 - ((t - low) / high) ** 2) : 0));
+    place(skin(dome, { ...facing(FRONT, 1.08), top: a => low - round(a), bottom: a => low + round(a), off: 0.0125, across: 30, down: 24 }), hard);
+    // A pocket on the thigh with a slanted flap, and one on the calf over the gaiter, closed by a round clip.
+    const thigh = (geometry, material) => mount(leg, outer - s * 0.45, 0.245, 0.006, geometry, material), calf = (geometry, material) => mount(leg, outer - s * 0.1, 0.785, 0.011, geometry, material);
+    thigh(pad(0.078, 0.112, 0.022, 0.008), cloth);
+    thigh(pad(0.071, 0.034, 0.006, 0.0025).rotateZ(s * 0.14).translate(0, 0.03, 0.0113), hard);
+    thigh(pad(0.014, 0.012, 0.004, 0.0015).rotateZ(s * 0.14).translate(0, 0.02, 0.0153), rail);
+    calf(pad(0.062, 0.108, 0.034, 0.009), cloth);
+    calf(pad(0.052, 0.036, 0.006, 0.0025).translate(0, 0.029, 0.0173), hard);
+    calf(button(0.0085, 0.006).translate(0, 0.021, 0.0222), rubber);
     // The leg ends in a quilted gaiter with a dark band at each end. It covers the top of the boot.
-    const quilt = (angle, t, off = 0) => leg(angle, t, off + (off > 0 ? 0.0013 * Math.cos(t / 0.0125 * Math.PI * 2) : 0));
-    place(skin(quilt, { top: a => 0.79 + 0.012 * Math.cos(a - FRONT), bottom: 0.945, off: 0.009, across: 32, down: 90 }), cloth);
+    place(skin(ribbed(leg, 0.0105, 0.0009), { top: a => 0.79 + 0.012 * Math.cos(a - FRONT), bottom: 0.945, off: 0.009, across: 32, down: 90 }), cloth);
     for (const t of [0.822, 0.914]) {
       place(skin(leg, { top: t, bottom: t + 0.026, off: 0.0145, across: 32, down: 4 }), rubber);
       mount(leg, FRONT + s * 0.6, t + 0.013, 0.0155, pad(0.026, 0.014, 0.005, 0.002), edging);
