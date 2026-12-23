@@ -262,7 +262,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // A lit strip along the inside of the sill.
   bar(sills.map(point => new THREE.Vector3(point.x * 0.985, SILL.y + 0.035, point.z * 0.985)), UP, 0.018, 0.018, led);
   // Skylight: one long eight-sided pane in a slim frame.
-  const skylight = [[-0.8, -0.29], [0.8, -0.29], [1.02, -0.12], [1.02, 0.12], [0.8, 0.29], [-0.8, 0.29], [-1.02, 0.12], [-1.02, -0.12]].map(([x, z]) => new THREE.Vector3(x, CEILING, 0.87 + z));
+  const skylight = [[-1, -0.5], [1, -0.5], [1.3, -0.24], [1.3, 0.24], [1, 0.5], [-1, 0.5], [-1.3, 0.24], [-1.3, -0.24]].map(([x, z]) => new THREE.Vector3(x, CEILING, 0.8 + z));
   bar(skylight, UP, 0.05, 0.05, frame, 0.014, true);
   bar(skylight, UP, 0.02, 0.075, cable, 0, true);
   for (const [a, b, c, d] of [[0, 1, 4, 5], [1, 2, 3, 4], [5, 6, 7, 0]]) quad(skylight[a], skylight[b], skylight[c], skylight[d]);
@@ -385,18 +385,18 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     groups: [{ ...PANELS.right[0], x: 22, y: 36, w: 256, h: 734, columns: 2, scale: 1.2 }],
   });
 
-  // Cable pairs from a plug on the overhead panel's rear edge, clipped along the ceiling and down the
+  // Cable pairs from a plug on each side of the overhead panel, clipped along the ceiling and down the
   // back corners into a junction box.
   for (const side of [-1, 1]) {
     // Along the canopy edge and the wall, so the middle of the ceiling stays clear. Each point has the
     // direction in which the pair lies side by side.
     const run = shift => new THREE.CatmullRomCurve3([
-      [0.5, 2.39, 0.16, 1, 0], [0.5, 2.395, 0.24, 1, 0], [0.56, 2.395, 0.32, 0.7, -0.7], [0.7, 2.395, 0.34, 0, -1], [1.32, 2.395, 0.34, 0, -1], [1.44, 2.395, 0.4, 0.7, -0.7], [1.47, 2.395, 0.54, 1, 0], [1.47, 2.395, 1.2, 1, 0],
+      [0.67, 2.29, -0.34, 0, -1], [0.76, 2.305, -0.335, 0.1, -1], [0.86, 2.365, -0.3, 0.45, -0.89], [0.97, 2.395, -0.235, 0.756, -0.654], [1.186, 2.395, 0.007, 0.756, -0.654], [1.39, 2.395, 0.245, 0.756, -0.654], [1.452, 2.395, 0.37, 0.93, -0.36], [1.47, 2.395, 0.54, 1, 0], [1.47, 2.395, 1.2, 1, 0],
       [1.48, 2.37, 1.33, 1, 0], [1.5, 2.25, 1.39, 1, 0], [1.5, 2.1, 1.395, 1, 0], [1.5, 1.1, 1.395, 1, 0], [1.5, 0.2, 1.395, 1, 0],
     ].map(([x, y, z, nx, nz]) => new THREE.Vector3(side * (x + nx * shift), y, z + nz * shift)));
     for (const shift of [-0.026, 0.026]) body.add(new THREE.Mesh(new THREE.TubeGeometry(run(shift), 160, 0.018, 8), cable));
-    box(0.14, 0.06, 0.07, side * 0.5, 2.392, 0.17, bezel);
-    box(0.03, 0.055, 0.1, side * 1.0, CEILING - 0.05, 0.34, bezel);
+    box(0.06, 0.046, 0.13, side * 0.69, 2.288, -0.34, bezel).rotation.x = deg(-10);
+    for (const [x, z] of [[1.08, -0.112], [1.3, 0.14]]) box(0.1, 0.055, 0.03, side * x, CEILING - 0.05, z, bezel).rotation.y = side * 0.713;
     for (const z of [0.72, 1.1]) box(0.1, 0.055, 0.03, side * 1.47, CEILING - 0.05, z, bezel);
     for (const y of [2.0, 1.3, 0.6]) box(0.112, 0.03, 0.055, side * 1.5, y, 1.394, bezel);
     box(0.15, 0.22, 0.08, side * 1.48, 0.17, 1.38, panel);
