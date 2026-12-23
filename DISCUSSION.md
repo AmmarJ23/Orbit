@@ -346,6 +346,7 @@ Corrected on 2026-12-04: the control room is a first-person room, not a list pan
 - **Settings panels**, added on 2026-12-22: the controls on the overhead panel and the desk are the settings. Before this, they were decoration. `desktop/src/room-settings.js` says which setting is where, and `desktop/src/room-controls.js` builds the hardware.
   - Overhead: **SKY**, **CARDS**, **DISPLAY**, **PROBES**, **ROOM**, and **AGENTS**. The **ASK** and **FAIL** lamps show the real sessions.
   - The desk, added on 2026-12-23: one band round the seat in five flat sections, the same depth all round. It replaced a centre pedestal, two side consoles, and a separate launch panel that hung from the screens.
+  - Desk, front: metal covers in the style of the lockers, with screws and vents, over a dark strip and the floor light. Before this, it was plain carbon weave.
   - Desk, centre: launch control stands at the back. In front of it is **LAUNCH**, the defaults for new sessions.
   - Desk, corners: the **STATUS** display on the left. On the right, **LEVERS** has the orbit speed and the craft for each planet.
   - Desk, left side: **SETUP** has keys for settings that need typing or a confirmation. A key opens the Settings card at that setting. The **REDMINE**, **CLICKUP**, and **CLAUDE** keys light when the source is connected.

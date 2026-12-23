@@ -9,7 +9,7 @@ import { drawAgentMark, MARK_FACETS } from './agent-mark.js';
 import { radialFade, verticalFade } from './canvas-paint.js';
 import { createRoomControls } from './room-controls.js';
 import { PANELS, localSettings } from './room-settings.js';
-import { createRoomWalls } from './room-walls.js';
+import { createRoomWalls, doorFrame } from './room-walls.js';
 import { arrange, boardLayout, byUrgency, centreMode, listMode } from './session-board.js';
 
 const deg = THREE.MathUtils.degToRad;
@@ -390,19 +390,56 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     body.add(new THREE.Mesh(geometry, material));
   };
   {
-    // Carbon under the edge by the seat, set back a little, and plain walls outside and at the ends.
-    const [wall, foot] = [round(inner(0.02, DESK.y - 0.004)), round(inner(0.02, 0))];
+    // The front under the edge by the seat, in the style of the lockers: covers with bevelled frames,
+    // screws and vents, over a dark strip at the floor. It is set back to leave room for the covers.
+    const BACKSET = 0.035;
+    const [wall, foot] = [round(inner(BACKSET, DESK.y - 0.004)), round(inner(BACKSET, 0))];
+    const hollow = new THREE.MeshBasicMaterial({ color: 0x070b14 }); // The slots stay dark in any light.
+    const cover = (parent, x, w, vents) => {
+      const [h, y] = [0.505, 0.345];
+      box(w + 0.01, h + 0.01, 0.003, x, y, 0.0015, cable, parent);
+      const rim = new THREE.Mesh(doorFrame(w, h, 0.0155), panel);
+      rim.position.set(x, y, 0.002);
+      parent.add(rim);
+      box(w - 0.05, h - 0.05, 0.008, x, y, 0.007, shell, parent);
+      for (const dx of [-1, 1]) for (const dy of [-1, 0, 1]) {
+        const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0036, 0.0036, 0.002, 6).rotateX(Math.PI / 2), rail);
+        screw.position.set(x + dx * (w / 2 - 0.015), y + dy * (h / 2 - 0.015), 0.0183);
+        parent.add(screw);
+      }
+      // Vents have upright slots: the seat looks down on them, and a hood would hide a level slot.
+      const slots = Math.round(w * 0.55 / 0.02);
+      for (const up of vents) {
+        box(slots * 0.02 + 0.012, 0.092, 0.003, x, y + up, 0.0125, panel, parent);
+        for (let i = 0; i < slots; i++) box(0.009, 0.072, 0.001, x + (i - (slots - 1) / 2) * 0.02, y + up, 0.0145, hollow, parent);
+      }
+    };
     const seat = new THREE.Vector3(0, 0.3, 0), away = point => point.clone().multiplyScalar(3).setY(0.3);
     for (let i = 0; i < 5; i++) {
-      sheet([wall[i], wall[i + 1], foot[i + 1], foot[i]], seat, dash);
+      sheet([wall[i], wall[i + 1], foot[i + 1], foot[i]], seat, shell);
+      // The covers stand on the wall: x runs along it to the right and z towards the seat.
+      const side = new THREE.Group(), along = foot[i + 1].clone().sub(foot[i]), wide = along.length();
+      side.position.copy(foot[i]).add(foot[i + 1]).multiplyScalar(0.5);
+      side.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along.normalize(), UP, along.clone().cross(UP)));
+      body.add(side);
+      box(wide - 0.006, 0.076, 0.006, 0, 0.038, 0.003, cable, side);
+      if (i === 2) for (const x of [-1, 1]) cover(side, x * 0.19, 0.366, [-0.155]);
+      else if (i === 1 || i === 3) cover(side, 0, 0.262, [-0.155, 0.155]);
+      else {
+        const inwards = i ? -1 : 1; // Towards the corner.
+        cover(side, inwards * (wide / 2 - 0.02 - 0.19), 0.38, [-0.155]);
+        cover(side, inwards * (wide / 2 - 0.42 - 0.1), 0.2, []);
+      }
       const [a, b] = [rear[i], rear[i + 1]];
       sheet([a, b, b.clone().setY(0), a.clone().setY(0)], away(a.clone().add(b)), shell);
       beam(a, b, 0.016, frame);
     }
     for (const i of [0, 5]) sheet([front[i], rear[i], rear[i].clone().setY(0), front[i].clone().setY(0)], new THREE.Vector3(0, 0.3, 5), shell);
+    // A post closes each end of the front.
+    for (const end of [-1, 1]) box(BACKSET, DESK.y - 0.01, 0.03, end * (DESK.x + BACKSET / 2), (DESK.y - 0.01) / 2, DESK.end - 0.017, frame);
     // Trim: chrome along the edge by the seat, dark strips over the seams, and light at the floor.
     bar(front.map(point => point.clone().setY(DESK.y - 0.004)), UP, 0.018, 0.018, rail);
-    bar(round(inner(0.012, 0.03)), UP, 0.01, 0.008, led);
+    bar(round(inner(0.022, 0.03)), UP, 0.01, 0.008, led);
     for (let i = 0; i < 6; i++) beam(front[i], rear[i], 0.01, frame);
   }
   section(2, place => [{ ...PANELS.desk[0], ...place(0, 0.105, 0.74, 0.16), columns: 8, scale: 1.15 }]);

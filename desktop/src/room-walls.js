@@ -52,6 +52,19 @@ export function missionRows(tasks, height = BOARD.tex[1]) {
   return { rows, hidden: tasks.length - filled.reduce((sum, group) => sum + group.count, 0) };
 }
 
+// The frame of a door or a cover: one piece with round corners and bevelled edges, open in the middle.
+export function doorFrame(w, h, depth) {
+  const outline = (path, w, h, r) => {
+    path.moveTo(-w / 2 + r, -h / 2); path.lineTo(w / 2 - r, -h / 2); path.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
+    path.lineTo(w / 2, h / 2 - r); path.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); path.lineTo(-w / 2 + r, h / 2);
+    path.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); path.lineTo(-w / 2, -h / 2 + r); path.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
+    return path;
+  };
+  const bevel = 0.0025, shape = outline(new THREE.Shape(), w - bevel * 2, h - bevel * 2, 0.008);
+  shape.holes.push(outline(new THREE.Path(), w - 0.06 + bevel * 2, h - 0.06 + bevel * 2, 0.014));
+  return new THREE.ExtrudeGeometry(shape, { depth: depth - bevel, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 5 });
+}
+
 export function createRoomWalls({ body, back, materials, boards, tools, tracked }) {
   const { panel, frame, bezel, rail, cable, shell, led } = materials;
   const { INK, FONT, clip, sharpen, screenCanvas, scanlines } = tools;
@@ -171,18 +184,6 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       add(new THREE.CylinderGeometry(0.0058, 0.0058, 0.032, 14), cable, x, y, FACE + 0.017);
       for (const dy of [-0.0165, 0.0165]) add(new THREE.CylinderGeometry(0.0064, 0.0064, 0.0025, 14), bezel, x, y + dy, FACE + 0.017);
     };
-    // A door's frame: one piece with round corners and bevelled edges, open in the middle.
-    const doorFrame = (w, h) => {
-      const outline = (path, w, h, r) => {
-        path.moveTo(-w / 2 + r, -h / 2); path.lineTo(w / 2 - r, -h / 2); path.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
-        path.lineTo(w / 2, h / 2 - r); path.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); path.lineTo(-w / 2 + r, h / 2);
-        path.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); path.lineTo(-w / 2, -h / 2 + r); path.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
-        return path;
-      };
-      const bevel = 0.0025, shape = outline(new THREE.Shape(), w - bevel * 2, h - bevel * 2, 0.008);
-      shape.holes.push(outline(new THREE.Path(), w - 0.06 + bevel * 2, h - 0.06 + bevel * 2, 0.014));
-      return new THREE.ExtrudeGeometry(shape, { depth: RIM - 0.002 - bevel, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 5 });
-    };
     // Pressed vents: a dark slot under a small sloping hood.
     const louvres = (x, y, w) => {
       for (let i = 0; i < 4; i++) {
@@ -194,7 +195,7 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     const locker = (z, y, w, h, name) => {
       const x = at(z), left = x - w / 2;
       box(w + 0.012, h + 0.012, 0.006, x, y, 0, cable);
-      add(doorFrame(w, h), panel, x, y, 0.002);
+      add(doorFrame(w, h, RIM - 0.002), panel, x, y, 0.002);
       box(w - 0.05, h - 0.05, FACE - 0.004, x, y, 0.004, shell);
       for (const dx of [-1, 1]) for (const dy of [-1, 1]) round(0.0035, 0.0018, x + dx * (w / 2 - 0.015), y + dy * (h / 2 - 0.015), RIM - 0.0004, rail, 6);
       // Hinges: a screwed leaf, and a barrel in three parts on the door's edge.
