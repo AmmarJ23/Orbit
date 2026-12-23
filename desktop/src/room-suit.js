@@ -290,16 +290,25 @@ export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen,
     between(V(s * 0.122, 1.685, 0.012), V(s * 0.146, 1.685, 0.012), long => new THREE.CylinderGeometry(0.03, 0.034, long, 28), bezel);
     between(V(s * 0.14, 1.685, 0.012), V(s * 0.15, 1.685, 0.012), long => new THREE.CylinderGeometry(0.015, 0.015, long, 20), rail);
   }
-  // One pod with a camera above a lamp, on the pivot at the suit's left side.
+  // One pod with a camera above a lamp, on the suit's left side. An arm turns on the pivot and holds the pod
+  // at a joint with a thumb screw, so that the pod can swing and tilt. A lead goes back into the pivot.
   {
-    const x = 0.139, y = 1.736;
-    block(0.03, 0.03, 0.05, x - 0.018, y - 0.004, 0.02, rubber, 0.006);
+    const x = 0.139, y = 1.754, hub = 1.685, z = 0.012;
+    block(0.036, 0.03, 0.05, x - 0.022, y - 0.006, 0.02, rubber, 0.006);
     block(0.036, 0.058, 0.086, x, y, 0.028, hard, 0.011);
     block(0.029, 0.05, 0.006, x, y, 0.0705, rubber, 0.0028);
     const round = (front, back, long, dy, z, material, dx = 0) => place(new THREE.CylinderGeometry(front, back, long, 28).rotateX(FRONT).translate(x + dx, y + dy, z), material);
     round(0.0118, 0.0126, 0.008, 0.0105, 0.0765, rail); round(0.0098, 0.0098, 0.002, 0.0105, 0.0802, dark); round(0.0045, 0.0045, 0.001, 0.0105, 0.0814, sheen);
     round(0.0082, 0.0088, 0.004, -0.0142, 0.0745, rail); round(0.0066, 0.0066, 0.002, -0.0142, 0.0762, lit);
     round(0.0014, 0.0014, 0.002, -0.0045, 0.0738, amber, 0.0112);
+    const disc = (radius, from, to, height, material, sides = 28) => between(V(from, height, z), V(to, height, z), long => new THREE.CylinderGeometry(radius, radius, long, sides), material);
+    const [wide, slim] = [0.0175, 0.0115], lean = Math.asin((wide - slim) / (y - hub)), arm = new THREE.Shape();
+    arm.absarc(-z, y, slim, lean, Math.PI - lean, false);
+    arm.absarc(-z, hub, wide, Math.PI - lean, Math.PI * 2 + lean, false);
+    place(new THREE.ExtrudeGeometry(arm, { depth: 0.0026, bevelThickness: 0.0008, bevelSize: 0.0008, bevelOffset: -0.0008, bevelSegments: 2, curveSegments: 16 }).rotateY(FRONT).translate(0.1595, 0, 0), rail);
+    disc(0.0195, 0.144, 0.1592, hub, rubber); disc(0.0125, 0.162, 0.1652, hub, bezel); disc(0.0062, 0.165, 0.1676, hub, rail, 6);
+    disc(0.0098, 0.155, 0.1592, y, rubber); disc(0.0088, 0.162, 0.1705, y, rubber, 12); disc(0.0055, 0.1702, 0.1716, y, rail);
+    place(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(x, y - 0.012, -0.012), V(x, y - 0.014, -0.022), V(x, y - 0.03, -0.031), V(x - 0.002, hub + 0.014, -0.03), V(x - 0.004, hub + 0.004, -0.021), V(x - 0.005, hub + 0.002, -0.012)]), 28, 0.0028, 8), rubber);
   }
 
   for (const s of [-1, 1]) {
