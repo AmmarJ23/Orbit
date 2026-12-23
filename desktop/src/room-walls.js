@@ -538,11 +538,12 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       wire(0.0085, cable, [-0.28, -0.31, 0.04], [-0.302, -0.35, 0.049], [-0.345, -0.378], [-0.385, -0.372, 0.066], [-0.435, -0.362, 0.088], [-0.475, -0.37, 0.078], [-0.492, -0.385, 0.066]);
       disc(0.019, 0.012, -0.494, cy - 0.388, 0.0615, rail, 6);
       box(0.03, 0.034, 0.03, -0.33, cy - 0.37, 0.036, rail);
-      // Grab handles above and below the window.
-      for (const s of [-1, 1]) {
-        const hy = cy + s * 0.43, points = [[-0.1, 0.045], [-0.1, 0.085], [-0.082, 0.104], [0, 0.104], [0.082, 0.104], [0.1, 0.085], [0.1, 0.045]].map(([x, z]) => new THREE.Vector3(x, hy, z));
+      // Grab handles by the edge that opens, across from the hinges. They fit between the rods, the
+      // latches and the crank.
+      for (const y of [0.355, -0.45]) {
+        const hx = 0.345, points = [[-0.085, 0.045], [-0.085, 0.085], [-0.068, 0.104], [0, 0.104], [0.068, 0.104], [0.085, 0.085], [0.085, 0.045]].map(([along, z]) => new THREE.Vector3(hx, cy + y + along, z));
         add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 48, 0.011, 10), yellow, 0, 0, 0);
-        for (const x of [-0.1, 0.1]) box(0.036, 0.05, 0.014, x, hy, 0.036, bezel);
+        for (const along of [-0.085, 0.085]) box(0.036, 0.036, 0.014, hx, cy + y + along, 0.036, bezel);
       }
       // Hinges on the left.
       for (const y of [1.7, 0.85, 0.34]) {
