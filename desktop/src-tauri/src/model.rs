@@ -250,13 +250,13 @@ pub enum AgentRoomOpening {
     Cut,
     Flight,
 }
-// The control room's ambient strips: the CLI's amber, the app's blue, or off.
+// The control room's ambient strips: the app's blue, the CLI's amber, or off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AgentRoomLights {
     #[default]
-    Amber,
     Blue,
+    Amber,
     Off,
 }
 // The labels on the control room's walls: engraved metal plates or lit displays.
@@ -645,7 +645,7 @@ impl Default for Preferences {
             agent_failed: AgentFailed::Storm,
             agent_room: AgentRoom::Room,
             agent_room_opening: AgentRoomOpening::Push,
-            agent_room_lights: AgentRoomLights::Amber,
+            agent_room_lights: AgentRoomLights::Blue,
             agent_room_labels: AgentRoomLabels::Plaque,
             agent_room_detail: AgentRoomDetail::Zoom,
             agent_centre: AgentCentre::Auto,

@@ -1381,7 +1381,7 @@ function applySnapshot(snapshot, { settle, animate }) {
   agents.setStyles({ working: preferences.agentWorking, waiting: preferences.agentWaiting, done: preferences.agentDone, failed: preferences.agentFailed });
   agents.setCap(preferences.agentCap ?? 3);
   agentRoom = preferences.agentRoom === 'panel' ? 'panel' : 'room';
-  controlRoom.setLights(preferences.agentRoomLights ?? 'amber');
+  controlRoom.setLights(preferences.agentRoomLights ?? 'blue');
   controlRoom.setLabels(preferences.agentRoomLabels ?? 'plaque');
   controlRoom.setDetail(preferences.agentRoomDetail);
   controlRoom.setScreens({ centre: preferences.agentCentre, finished: preferences.agentFinished });

@@ -350,7 +350,7 @@ Corrected on 2026-12-04: the control room is a first-person room, not a list pan
   - Right console: **TRACKING** has the transcript detail, the VPN, and the times. **WALLS** has the wall labels.
   - Select a switch to change it. Select the right half of a knob for the next option, or the left half for the previous one. You can also drag a knob or a lever. A tag beside the pointer shows the name, the value, and what a click does.
   - The controls use the inputs of the Settings card, so both always agree. A dash means that the setting does not apply now.
-- The **Control room lights** setting sets the colour of the ambient strips: amber (the default), blue, or off.
+- The **Control room lights** setting sets the colour of the ambient strips: blue (the default), amber, or off. Amber was the default until 23 December 2026; the user chose blue.
 - The **Wall labels** setting (the **SIGNS** knob on the right console) sets the style of the labels on the lockers and equipment, added on 2026-12-23. **Metal plaques** (the default) are engraved plates. **Lit displays** are small dark modules with amber text. Before this, the labels were flat text in the font of the screens, which looked neither printed nor digital.
 - The Agents setting has two forms: **Control room** (the default) and **Glass panel**, a list at the station.
 - **Control room opening**, added on 2026-12-12 because the 2.2 s flight became annoying with daily use:

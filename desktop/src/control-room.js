@@ -42,7 +42,7 @@ const STATE = {
   failed: { colour: '#ff8a8a', label: 'FAILED' },
 };
 const CLAUDE = '#d97757'; // The CLI's accent.
-const LIGHTS = { amber: CLAUDE, blue: '#79bfff' };
+const LIGHTS = { blue: '#79bfff', amber: CLAUDE };
 const VERBS = ['Thinking', 'Reading', 'Pondering', 'Tracing', 'Weighing', 'Drafting'];
 const FONT = '"SF Mono", Menlo, "JetBrains Mono", ui-monospace, monospace';
 const INK = { text: '#eef1f6', dim: '#a9b3c4', faint: '#7f8aa0', rule: '#34405a', panel: '#141c29', prompt: '#202a3a' };
@@ -1524,7 +1524,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const off = mode === 'off';
     led.visible = !off;
     glow.visible = !off;
-    const colour = LIGHTS[mode] ?? LIGHTS.amber;
+    const colour = LIGHTS[mode] ?? LIGHTS.blue;
     stripColour.set(colour); glow.color.set(colour);
     if (power === Infinity) led.color.copy(stripColour);
   }

@@ -314,7 +314,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       $('agent-cap').value = preferences.agentCap;
       $('agent-room').value = preferences.agentRoom;
       $('agent-room-labels').value = preferences.agentRoomLabels ?? 'plaque';
-      $('agent-room-lights').value = preferences.agentRoomLights ?? 'amber';
+      $('agent-room-lights').value = preferences.agentRoomLights ?? 'blue';
       $('agent-room-detail').value = preferences.agentRoomDetail ?? 'zoom';
       $('agent-centre').value = preferences.agentCentre ?? 'auto';
       $('agent-finished').value = preferences.agentFinished ?? 'shared';
