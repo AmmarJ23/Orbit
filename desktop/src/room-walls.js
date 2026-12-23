@@ -154,8 +154,9 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     glass.userData.action = { type: kind };
     meshes[kind] = { glass, surface };
 
-    // A locker's handle: a screwed plate, a pull bar with a dark grip, a key lock below it, and a bolt that
-    // goes into a keeper on the door's edge.
+    // A locker's handle: a screwed plate, a pull bar with a dark grip, and a bolt that goes into a keeper on
+    // the door's edge. The button below the bar releases the bolt. It has no key: the latch only stops the
+    // door from drifting open.
     const round = (radius, depth, x, y, z, material, sides = 20) => add(new THREE.CylinderGeometry(radius, radius, depth, sides).rotateX(Math.PI / 2), material, x, y, z + depth / 2);
     const pull = new THREE.CatmullRomCurve3([[0.031, 0], [0.031, 0.005], [0.0285, 0.0105], [0.022, 0.012], [-0.022, 0.012], [-0.0285, 0.0105], [-0.031, 0.005], [-0.031, 0]].map(([y, z]) => new THREE.Vector3(0, y, z)), false, 'catmullrom', 0.3);
     const FACE = 0.0205, RIM = 0.0265; // How far a door's inner panel and its frame stand out from the wall.
@@ -163,14 +164,13 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       box(0.042, 0.128, 0.0025, x, y, FACE - 0.001, cable);
       add(new RoundedBoxGeometry(0.037, 0.123, 0.005, 2, 0.002), bezel, x, y, FACE + 0.0025);
       for (const dx of [-0.0135, 0.0135]) for (const dy of [-0.0555, 0.0555]) round(0.003, 0.0015, x + dx, y + dy, FACE + 0.0045, rail, 6);
-      const bar = y + 0.014, lock = y - 0.0385;
+      const bar = y + 0.014, release = y - 0.0385;
       for (const dy of [-0.031, 0.031]) round(0.0085, 0.0025, x, bar + dy, FACE + 0.004, rail);
       add(new THREE.TubeGeometry(pull, 28, 0.0044, 10), rail, x, bar, FACE + 0.005);
       add(new THREE.CylinderGeometry(0.0058, 0.0058, 0.032, 14), cable, x, bar, FACE + 0.017);
       for (const dy of [-0.0165, 0.0165]) add(new THREE.CylinderGeometry(0.0064, 0.0064, 0.0025, 14), bezel, x, bar + dy, FACE + 0.017);
-      round(0.0088, 0.0025, x, lock, FACE + 0.004, rail, 24);
-      round(0.0062, 0.0015, x, lock, FACE + 0.006, bezel, 20);
-      box(0.0018, 0.0075, 0.001, x, lock, FACE + 0.007, cable);
+      round(0.0092, 0.002, x, release, FACE + 0.004, cable, 24);
+      add(new THREE.CylinderGeometry(0.0058, 0.0068, 0.0045, 24).rotateX(Math.PI / 2), rail, x, release, FACE + 0.0072);
       box(edge - x - 0.022, 0.012, 0.0065, (edge + x + 0.018) / 2, bar, FACE + 0.0035, rail);
       box(0.013, 0.03, 0.0085, edge - 0.0065, bar, RIM - 0.002, bezel);
       for (const dy of [-0.0105, 0.0105]) round(0.0024, 0.0015, edge - 0.0065, bar + dy, RIM + 0.006, rail, 6);
