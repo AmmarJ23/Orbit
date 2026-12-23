@@ -289,9 +289,11 @@ export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen,
     place(skin(helmet, { from: FRONT + s * 0.06 - 0.05, to: FRONT + s * 0.06 + 0.05, top: 0.02, bottom: 0.255, off: 0.0025, across: 4, down: 14 }), orange);
     between(V(s * 0.122, 1.685, 0.012), V(s * 0.146, 1.685, 0.012), long => new THREE.CylinderGeometry(0.03, 0.034, long, 28), bezel);
     between(V(s * 0.14, 1.685, 0.012), V(s * 0.15, 1.685, 0.012), long => new THREE.CylinderGeometry(0.015, 0.015, long, 20), rail);
-    block(0.02, 0.05, 0.03, s * 0.139, 1.725, 0.012, rubber);
-    block(0.03, 0.042, 0.066, s * 0.15, 1.757, 0.024, rubber, 0.007);
-    for (const y of [1.7475, 1.7665]) { place(new THREE.CylinderGeometry(0.0085, 0.0085, 0.006, 18).rotateX(FRONT).translate(s * 0.15, y, 0.0575), rail); place(new THREE.CylinderGeometry(0.0065, 0.0065, 0.003, 18).rotateX(FRONT).translate(s * 0.15, y, 0.061), lit); }
+    // A slim round lamp lies against the shell, just above the pivot.
+    const lamp = (geometry, z, material) => place(geometry.rotateX(FRONT).translate(s * 0.137, 1.725, z), material);
+    lamp(new THREE.CapsuleGeometry(0.0135, 0.05, 8, 20), 0.028, rubber);
+    lamp(new THREE.CylinderGeometry(0.0128, 0.0146, 0.012, 24), 0.0625, rail);
+    lamp(new THREE.CylinderGeometry(0.0102, 0.0102, 0.002, 24), 0.0688, lit);
   }
 
   for (const s of [-1, 1]) {

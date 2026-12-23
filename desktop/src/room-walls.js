@@ -598,17 +598,18 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       box(0.05, 1.5, 0.03, x, 0.95, 0.014, bezel);
       for (const dx of [-0.315, 0.315]) for (const y of [0.13, 0.75, 1.35, 1.935]) disc(0.0055, 0.004, x + dx, y, 0.014, rail, 6);
       // Behind the helmet: a padded rest. Above it: a hood with a lamp that shines down on the suit.
-      box(0.43, 0.405, 0.004, x, 1.705, 0.014, cable);
-      for (let i = 0; i < 5; i++) add(new RoundedBoxGeometry(0.41, 0.074, 0.026, 3, 0.012), bezel, x, 1.549 + i * 0.078, 0.027);
-      add(new RoundedBoxGeometry(0.46, 0.05, 0.13, 3, 0.012), frame, x, 1.975, 0.075);
-      box(0.4, 0.004, 0.034, x, 1.9495, 0.084, cable);
-      box(0.38, 0.004, 0.02, x, 1.9475, 0.091, lit);
+      box(0.59, 0.405, 0.004, x, 1.705, 0.014, cable);
+      for (let i = 0; i < 5; i++) add(new RoundedBoxGeometry(0.57, 0.074, 0.026, 3, 0.012), bezel, x, 1.549 + i * 0.078, 0.027);
+      add(new RoundedBoxGeometry(0.57, 0.05, 0.13, 3, 0.012), frame, x, 1.975, 0.075);
+      box(0.51, 0.004, 0.034, x, 1.9495, 0.084, cable);
+      box(0.49, 0.004, 0.02, x, 1.9475, 0.091, lit);
       // Service hoses for air and power, from a socket on the board to the pack on the suit's back.
-      add(new RoundedBoxGeometry(0.1, 0.135, 0.016, 2, 0.004), bezel, x + 0.272, 1.69, 0.021);
-      for (const dx of [-0.038, 0.038]) for (const dy of [-0.055, 0.055]) disc(0.0032, 0.002, x + 0.272 + dx, 1.69 + dy, 0.0285, rail, 6);
-      disc(0.005, 0.003, x + 0.272, 1.742, 0.0285, green, 16);
-      for (const [dx, y, end, radius, material] of [[0.251, 1.7, 1.34, 0.0095, cable], [0.294, 1.678, 1.25, 0.0075, orange]]) {
-        const hose = new THREE.CatmullRomCurve3([[dx, y, 0.045], [dx, y - 0.004, 0.066], [dx + 0.002, y - 0.035, 0.08], [dx + 0.004, y - 0.16, 0.074], [dx - 0.006, end + 0.07, 0.064], [dx - 0.04, end + 0.012, 0.062], [0.185, end, 0.064], [0.155, end, 0.065]].map(([across, up, z]) => new THREE.Vector3(x + across, up, z)));
+      const [sx, sy] = [0.252, 1.415];
+      add(new RoundedBoxGeometry(0.1, 0.135, 0.016, 2, 0.004), bezel, x + sx, sy, 0.021);
+      for (const dx of [-0.038, 0.038]) for (const dy of [-0.055, 0.055]) disc(0.0032, 0.002, x + sx + dx, sy + dy, 0.0285, rail, 6);
+      disc(0.005, 0.003, x + sx, sy + 0.052, 0.0285, green, 16);
+      for (const [dx, y, low, end, radius, material] of [[sx - 0.021, sy + 0.01, 1.2, 1.27, 0.0095, cable], [sx + 0.022, sy - 0.012, 1.1, 1.19, 0.0075, orange]]) {
+        const hose = new THREE.CatmullRomCurve3([[dx, y, 0.045], [dx, y - 0.004, 0.066], [dx + 0.003, y - 0.035, 0.078], [dx + 0.006, low + 0.07, 0.072], [dx - 0.018, low + 0.012, 0.064], [dx - 0.05, low + 0.012, 0.062], [0.18, end - 0.008, 0.064], [0.155, end, 0.065]].map(([across, up, z]) => new THREE.Vector3(x + across, up, z)));
         add(new THREE.TubeGeometry(hose, 56, radius, 10), material, 0, 0, 0);
         disc(radius + 0.0065, 0.006, x + dx, y, 0.0285, rail, 24);
         disc(radius + 0.004, 0.018, x + dx, y, 0.034, dark, 20);
