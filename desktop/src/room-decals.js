@@ -5,14 +5,14 @@
 // humidity (NASA-STD-3001, V2 6020). The readings are nominal values, not live data.
 import * as THREE from 'three';
 
-const SHEET = { w: 2048, h: 1024 };
+const SHEET = { w: 2048, h: 1440 };
 const SANS = '"DIN Alternate", "Avenir Next Condensed", "Helvetica Neue", Arial, sans-serif';
 // Places on the sheet: x, y, width, height.
 const PLACES = {
   pressure: [0, 0, 420, 420], oxygen: [430, 0, 240, 240], carbon: [680, 0, 240, 240], temperature: [930, 0, 240, 240], humidity: [1180, 0, 240, 240],
-  crank: [430, 250, 260, 260], valve: [700, 250, 200, 200],
+  crank: [0, 1030, 400, 400], valve: [410, 1030, 400, 400],
   warning: [0, 430, 400, 190], status: [0, 630, 560, 130], alarms: [0, 770, 1000, 110], medkit: [1010, 520, 420, 330],
-  extinguisher: [1440, 0, 600, 860], tag1: [570, 520, 210, 240], tag2: [790, 520, 210, 240], planter: [0, 890, 420, 90], stripes: [430, 890, 560, 60], bottle: [1010, 860, 300, 150],
+  extinguisher: [1440, 0, 600, 860], tag1: [570, 520, 210, 240], tag2: [790, 520, 210, 240], planter: [0, 890, 310, 90], day: [820, 1030, 120, 60], stripes: [430, 890, 560, 60], bottle: [1010, 860, 300, 150],
   mask: [1320, 870, 400, 110],
 };
 // Each gauge: its scale, its coloured bands, and the reading.
@@ -29,25 +29,30 @@ const sweep = (gauge, value) => Math.PI * (1.25 - 1.5 * (value - gauge.min) / (g
 export const needleAngle = name => sweep(GAUGES[name], GAUGES[name].value);
 
 const DRAW = {
+  // The two dials on the hatch are a pair: words round the edge, marks inside them, and a clear middle
+  // for the crank or the knob.
   crank(g, w) {
-    const c = w / 2;
-    g.fillStyle = '#20262f'; g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.fill();
-    // Two arrows round the crank: the way to unlatch and the way to latch.
-    for (const [from, to, tip] of [[-2.6, -0.65, -1], [0.55, 2.5, 1]]) {
-      const end = tip < 0 ? from : to, r = c - 24;
-      g.strokeStyle = '#e6b23c'; g.lineWidth = 17; g.beginPath(); g.arc(c, c, r, from, to); g.stroke();
-      g.fillStyle = '#e6b23c'; g.save(); g.translate(c + Math.cos(end) * r, c + Math.sin(end) * r); g.rotate(end - Math.PI / 2);
-      g.beginPath(); g.moveTo(-tip * 22, 0); g.lineTo(tip * 4, -20); g.lineTo(tip * 4, 20); g.fill(); g.restore();
+    const c = w / 2, r = 112;
+    plate(g, c);
+    curved(g, 'UNLATCH', c, 158, -Math.PI / 2); curved(g, 'LATCH', c, 158, Math.PI / 2);
+    // The way to turn: anticlockwise to unlatch, clockwise to latch.
+    g.strokeStyle = g.fillStyle = '#e6b23c'; g.lineWidth = 10;
+    for (const side of [-1, 1]) {
+      const tail = side * 0.62, neck = side * 2.36, tip = side * 2.62;
+      g.beginPath(); g.arc(c, c, r, tail, neck, side < 0); g.stroke();
+      g.beginPath(); g.moveTo(c + Math.cos(tip) * r, c + Math.sin(tip) * r);
+      for (const d of [r - 17, r + 17]) g.lineTo(c + Math.cos(neck) * d, c + Math.sin(neck) * d);
+      g.fill();
     }
-    g.fillStyle = '#eef1f5'; g.font = `bold 27px ${SANS}`; g.fillText('UNLATCH', c, 72); g.fillText('LATCH', c, w - 70);
   },
   valve(g, w) {
-    const c = w / 2;
-    g.fillStyle = '#b9c1cd'; g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#4f9d62'; g.lineWidth = 12; g.beginPath(); g.arc(c, c, c - 14, -2.5, -1.7); g.stroke();
-    g.strokeStyle = '#c0392f'; g.beginPath(); g.arc(c, c, c - 14, -1.4, -0.6); g.stroke();
-    g.fillStyle = '#1b2230'; g.font = `bold 21px ${SANS}`; g.fillText('EQUALISE', c, w - 24);
-    g.fillText('OPEN', 62, 44); g.fillText('CLOSED', w - 62, 44, 62);
+    const c = w / 2, r = 124, open = -Math.PI * 0.75, closed = -Math.PI * 0.25;
+    plate(g, c);
+    curved(g, 'OPEN', c, 158, open); curved(g, 'CLOSED', c, 158, closed); curved(g, 'EQUALISE', c, 158, Math.PI / 2);
+    // The knob's travel, with a band at each end.
+    g.strokeStyle = '#5b6678'; g.lineWidth = 3; g.beginPath(); g.arc(c, c, r, open, closed); g.stroke();
+    g.lineWidth = 11;
+    for (const [at, colour] of [[open, '#5cb574'], [closed, '#d4493a']]) { g.strokeStyle = colour; g.beginPath(); g.arc(c, c, r, at - 0.3, at + 0.3); g.stroke(); }
   },
   warning(g, w, h) {
     g.fillStyle = '#e2ab35'; g.fillRect(0, 0, w, h);
@@ -105,8 +110,9 @@ const DRAW = {
   planter(g, w, h) {
     g.fillStyle = '#c9d0da'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#2f7d4f'; g.fillRect(0, 0, 118, h); g.fillStyle = '#eef2f4'; g.font = `bold 40px ${SANS}`; g.fillText('VEG', 59, h / 2 + 2);
-    g.fillStyle = '#1b2230'; g.font = `bold 34px ${SANS}`; g.fillText('LETTUCE · DAY 21', 268, h / 2 + 2, w - 140);
+    g.fillStyle = '#1b2230'; g.font = `bold 38px ${SANS}`; g.fillText('LETTUCE', 214, h / 2 + 2, w - 140);
   },
+  day(g, w, h) { g.fillStyle = '#0d131d'; g.fillRect(0, 0, w, h); g.fillStyle = '#e6ebf3'; g.font = `bold 44px ${SANS}`; g.fillText('DAY', w / 2, h / 2 + 2); },
   stripes(g, w, h) {
     g.fillStyle = '#16191f'; g.fillRect(0, 0, w, h); g.fillStyle = '#d9a432';
     for (let x = -h; x < w; x += 56) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + h, 0); g.lineTo(x + h + 28, 0); g.lineTo(x + 28, h); g.fill(); }
@@ -120,6 +126,20 @@ const DRAW = {
     g.fillStyle = '#c9d0da'; g.fillRect(0, 0, w, h); g.fillStyle = '#1b2230'; g.font = `bold 32px ${SANS}`; g.fillText('1  MASK ON', w / 2, 34); g.fillText('2  OPEN VALVE', w / 2, 78);
   },
 };
+function plate(g, c) {
+  g.fillStyle = '#161c26'; g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#5b6678'; g.lineWidth = 3; g.beginPath(); g.arc(c, c, c - 14, 0, Math.PI * 2); g.stroke();
+}
+// Writes along a circle, centred on an angle. Words in the lower half run the other way, to stay upright.
+function curved(g, text, c, r, middle) {
+  g.fillStyle = '#eef1f5'; g.font = `bold 36px ${SANS}`;
+  const way = Math.sin(middle) > 0.5 ? -1 : 1, widths = [...text].map(letter => g.measureText(letter).width + 3);
+  let along = -widths.reduce((sum, width) => sum + width, 0) / 2;
+  [...text].forEach((letter, i) => {
+    const angle = middle + way * (along + widths[i] / 2) / r; along += widths[i];
+    g.save(); g.translate(c + Math.cos(angle) * r, c + Math.sin(angle) * r); g.rotate(angle + way * Math.PI / 2); g.fillText(letter, 0, 0); g.restore();
+  });
+}
 function tag(g, w, h, id, name, count) {
   g.fillStyle = '#e4e6e8'; g.fillRect(0, 0, w, h); g.fillStyle = '#c4643f'; g.fillRect(0, 0, w, 58);
   g.fillStyle = '#fff'; g.font = `bold 42px ${SANS}`; g.fillText(id, w / 2, 31);

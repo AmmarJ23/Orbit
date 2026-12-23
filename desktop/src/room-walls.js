@@ -125,6 +125,7 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
   const redLeaf = new THREE.MeshStandardMaterial({ color: 0x5c2a3c, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
   const grow = new THREE.MeshBasicMaterial({ color: 0xe58fd0 });
   const ready = new THREE.MeshBasicMaterial({ color: 0x6fd08c });
+  const amber = new THREE.MeshBasicMaterial({ color: 0xffb35c });
   const film = new THREE.MeshBasicMaterial({ color: 0xe9a8dc, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   const decals = createDecals(), { print, material: ink } = decals;
 
@@ -203,7 +204,19 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
           add(shape, colour, sx + dx, 1.482, 0.095);
         }
       });
-      card('planter', 0.17, 0.0364, sx - 0.13, 1.4, 0.2105);
+      card('planter', 0.1254, 0.0364, sx - 0.165, 1.4, 0.2105);
+      // The day counter: two digits of seven bars. A crop takes 28 days, then the next one starts.
+      const now = new Date(), day = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 864e5) % 28 + 1;
+      box(0.106, 0.05, 0.008, sx - 0.028, 1.4, 0.21, bezel);
+      box(0.096, 0.04, 0.002, sx - 0.028, 1.4, 0.2175, dark);
+      card('day', 0.036, 0.018, sx - 0.054, 1.4, 0.2205);
+      // Bars, in order: top, upper right, lower right, bottom, lower left, upper left, middle.
+      const bars = [[0, 1, 0], [1, 0.5, 1], [1, -0.5, 1], [0, -1, 0], [-1, -0.5, 1], [-1, 0.5, 1], [0, 0, 0]];
+      const digits = ['1111110', '0110000', '1101101', '1111001', '0110011', '1011011', '1011111', '1110000', '1111111', '1111011'];
+      [...String(day).padStart(2, '0')].forEach((digit, i) => bars.forEach(([dx, dy, upright], bar) => {
+        const on = digits[digit][bar] === '1', y = dy * 0.0125;
+        box(upright ? 0.0026 : 0.0105, upright ? 0.0098 : 0.0026, 0.0015, sx - 0.018 + i * 0.022 + dx * 0.0067 + y * 0.12, 1.4 + y, 0.219, on ? amber : sheen);
+      }));
       // Water: a filler cap and a small switch.
       for (const [dx, radius, material] of [[0.1, 0.02, rail], [0.17, 0.012, ready]]) add(new THREE.CylinderGeometry(radius, radius, 0.012, 18).rotateX(Math.PI / 2), material, sx + dx, 1.4, 0.216);
     } else {
@@ -424,13 +437,21 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       // The crank: a shaft to the gear, a dial that says which way to turn, a folded arm, and a grip.
       const [kx, ky] = [0.262, cy - 0.262];
       ray(-Math.PI / 4, 0.226, 0.33, rod(0.012), rail, 0.057);
-      disc(0.07, 0.034, kx, ky, 0.036, bezel, 40);
-      add(print('crank', new THREE.CircleGeometry(0.066, 40)), ink, kx, ky, 0.0712);
-      disc(0.02, 0.034, kx, ky, 0.0705, rail, 24);
+      const screws = (x, y, z, radius, angles) => { for (const a of angles) disc(0.0034, 0.0025, x + Math.cos(a * Math.PI / 180) * radius, y + Math.sin(a * Math.PI / 180) * radius, z, rail, 6); };
+      const solid = (shape, depth, bevel) => new THREE.ExtrudeGeometry(shape, { depth, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 20 });
+      disc(0.07, 0.034, kx, ky, 0.036, bezel, 56);
+      add(new THREE.TorusGeometry(0.0662, 0.0035, 10, 56), rail, kx, ky, 0.0705);
+      add(print('crank', new THREE.CircleGeometry(0.0645, 56)), ink, kx, ky, 0.0712);
+      screws(kx, ky, 0.0705, 0.051, [35, 145, 215, 325]);
+      disc(0.0195, 0.027, kx, ky, 0.0705, bezel, 32);
       const ax = 0.105; // Folded flat towards the rim.
-      add(new THREE.BoxGeometry(0.125, 0.022, 0.012).translate(0.0525, 0, 0), rail, kx, ky, 0.103);
-      disc(0.017, 0.016, kx + ax, ky, 0.096, rail, 20);
-      disc(0.0145, 0.075, kx + ax, ky, 0.112, cable, 20);
+      add(solid(new THREE.Shape().absarc(0, 0, 0.0175, Math.PI / 2, Math.PI * 1.5).lineTo(ax, -0.0125).absarc(ax, 0, 0.0125, -Math.PI / 2, Math.PI / 2).closePath(), 0.008, 0.002), rail, kx, ky, 0.0985);
+      disc(0.0115, 0.0025, kx, ky, 0.1078, bezel, 28);
+      disc(0.0075, 0.007, kx, ky, 0.1095, rail, 6);
+      // The grip turns on a pin, with a cap at the end.
+      disc(0.0065, 0.012, kx + ax, ky, 0.1075, rail, 20);
+      add(new THREE.LatheGeometry([[0, 0], [0.0105, 0], [0.0128, 0.004], [0.0118, 0.018], [0.0142, 0.042], [0.0136, 0.058], [0.0095, 0.066], [0, 0.066]].map(([x, y]) => new THREE.Vector2(x, y)), 28).rotateX(Math.PI / 2), cable, kx + ax, ky, 0.1155);
+      disc(0.0055, 0.0025, kx + ax, ky, 0.1805, rail, 20);
 
       // Labels stand on thin plates above the ribs.
       const notice = (name, w, h, x, y) => { box(w + 0.008, h + 0.008, 0.02, x, y, 0.036, cable); add(print(name, new THREE.PlaneGeometry(w, h)), ink, x, y, 0.0572); };
@@ -438,10 +459,16 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       notice('stripes', 0.42, 0.045, 0, cy - 0.98);
       // The pressure equalisation valve, closed.
       const [vx, vy] = [-0.262, cy - 0.262];
-      disc(0.066, 0.02, vx, vy, 0.036, rail, 36);
-      add(print('valve', new THREE.CircleGeometry(0.062, 36)), ink, vx, vy, 0.0572);
-      disc(0.025, 0.036, vx, vy, 0.0565, cable, 24);
-      box(0.012, 0.056, 0.016, vx, vy, 0.0925, yellow).rotation.z = -0.8;
+      disc(0.066, 0.02, vx, vy, 0.036, bezel, 56);
+      add(new THREE.TorusGeometry(0.0625, 0.0032, 10, 56), rail, vx, vy, 0.0565);
+      add(print('valve', new THREE.CircleGeometry(0.061, 56)), ink, vx, vy, 0.0572);
+      screws(vx, vy, 0.0565, 0.0482, [90, 205, 335]);
+      disc(0.0235, 0.024, vx, vy, 0.0565, bezel, 36);
+      // A knob that comes to a point, so it can only be read one way.
+      const knob = new THREE.Shape(); knob.moveTo(0.034, -0.0042); knob.lineTo(0.034, 0.0042); knob.lineTo(0.007, 0.0121); knob.absarc(0, 0, 0.014, Math.PI / 3, Math.PI * 5 / 3); knob.closePath();
+      add(solid(knob, 0.012, 0.002).rotateZ(Math.PI / 4), yellow, vx, vy, 0.0815);
+      add(new THREE.BoxGeometry(0.017, 0.0024, 0.002).translate(0.0225, 0, 0).rotateZ(Math.PI / 4), cable, vx, vy, 0.0956);
+      disc(0.006, 0.004, vx, vy, 0.0945, rail, 6);
       // Wiring: the valve and the crank report to a junction box under the gear, next to a sensor that
       // counts the teeth. The cables pass under the rods. A flexible lead crosses to the frame by a hinge.
       const wire = (radius, material, ...points) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(([x, y, z = 0.052]) => new THREE.Vector3(x, cy + y, z))), points.length * 14, radius, 10), material, 0, 0, 0);
