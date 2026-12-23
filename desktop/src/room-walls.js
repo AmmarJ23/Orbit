@@ -3,6 +3,7 @@
 // between a space suit and a chart of the system. The boards are screens: control-room.js redraws
 // one only when its key changes, and sends clicks to `hit`.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const BOARD = { w: 0.456, h: 0.912, tex: [400, 800], z: 0.595, y: 1.66 };
 const WALL = 1.61; // The walls' inner face, from the middle of the room.
@@ -52,26 +53,64 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
   const { INK, FONT, clip, sharpen, screenCanvas, scanlines } = tools;
   const [W, H] = BOARD.tex;
 
-  // Stencilled labels share one sheet, so they merge into one mesh.
-  const LABELS = ['STORAGE 1', 'STORAGE 2', 'STORAGE 3', 'STORAGE 4', 'SUITS', 'TOOLS', 'FIRE', 'OXYGEN', 'AIRLOCK', 'STORAGE 5', 'STORAGE 6', 'SUIT 1', 'PRESSURE', 'GREENHOUSE', 'SPARES'];
-  const SHEET_ROWS = 16; // Room for more labels; the sheet is 64 units a row.
-  const sheet = Object.assign(document.createElement('canvas'), { width: 512, height: SHEET_ROWS * 64 });
-  const g = sheet.getContext('2d');
-  g.font = `bold 44px ${FONT}`; g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  LABELS.forEach((label, i) => g.fillText(label, 256, i * 64 + 33));
-  const sheetTexture = new THREE.CanvasTexture(sheet);
-  sheetTexture.colorSpace = THREE.SRGBColorSpace;
-  sheetTexture.anisotropy = 4;
-  const ink = new THREE.MeshBasicMaterial({ map: sheetTexture, color: 0xb9c6de, transparent: true, depthWrite: false });
+  // Labels: small raised plates, either engraved metal or a lit display (the Wall labels setting).
+  // All of them share one sheet for each style, one mesh for the plates and one for their faces.
+  const PLATE = { w: 512, h: 112, ratio: 512 / 112, depth: 0.005 };
+  const labels = [], plates = [], faces = [];
+  // `z` is the surface that the plate sits on.
+  function label(wall, text, x, y, z, width) {
+    const height = width / PLATE.ratio;
+    wall.updateMatrix();
+    plates.push(new THREE.BoxGeometry(width, height, PLATE.depth + 0.002).translate(x, y, z + PLATE.depth / 2 - 0.001).applyMatrix4(wall.matrix));
+    faces.push(new THREE.PlaneGeometry(width, height).translate(x, y, z + PLATE.depth + 0.0005).applyMatrix4(wall.matrix));
+    labels.push(text);
+  }
+  function engrave(g, text, y) {
+    const { w, h } = PLATE, alarm = text === 'FIRE';
+    g.fillStyle = alarm ? '#8e2620' : '#8b95a6'; g.fillRect(0, y, w, h);
+    // Brushed metal: fine strokes along the plate, the same each time.
+    for (let i = 0; i < h; i++) { const shade = Math.sin(i * 12.9898) * 43758.5453 % 1; g.fillStyle = shade > 0 ? `rgba(255,255,255,${shade * 0.09})` : `rgba(0,0,0,${-shade * 0.09})`; g.fillRect(0, y + i, w, 1); }
+    g.strokeStyle = alarm ? '#e9d9d6' : '#2a3242'; g.lineWidth = 3; g.beginPath(); g.roundRect(9, y + 9, w - 18, h - 18, 10); g.stroke();
+    for (const x of [34, w - 34]) {
+      g.fillStyle = '#4a5466'; g.beginPath(); g.arc(x, y + h / 2, 10, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#c9d1de'; g.lineWidth = 3; g.beginPath(); g.moveTo(x - 6, y + h / 2 - 5); g.lineTo(x + 6, y + h / 2 + 5); g.stroke();
+    }
+    // Cut letters: a light lower edge under dark paint.
+    g.font = 'bold 72px "DIN Alternate", "Avenir Next Condensed", "Helvetica Neue", Arial, sans-serif'; g.letterSpacing = '4px';
+    if (!alarm) { g.fillStyle = 'rgba(255,255,255,0.45)'; g.fillText(text, w / 2, y + h / 2 + 5, w - 110); }
+    g.fillStyle = alarm ? '#f6ecea' : '#1b2230'; g.fillText(text, w / 2, y + h / 2 + 3, w - 110);
+  }
+  function light(g, text, y) {
+    const { w, h } = PLATE;
+    g.fillStyle = '#232b39'; g.fillRect(0, y, w, h);
+    g.fillStyle = '#0b0e14'; g.beginPath(); g.roundRect(10, y + 10, w - 20, h - 20, 8); g.fill();
+    g.font = `bold 64px ${FONT}`; g.letterSpacing = '2px';
+    g.fillStyle = text === 'FIRE' ? '#ff7a6b' : '#ffb35c'; g.fillText(text, w / 2, y + h / 2 + 3, w - 60);
+    g.fillStyle = 'rgba(11,14,20,0.35)'; for (let i = 12; i < h - 12; i += 6) g.fillRect(10, y + i, w - 20, 2);
+  }
+  const STYLES = {
+    plaque: { draw: engrave, plate: bezel, face: map => new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.35 }) },
+    display: { draw: light, plate: cable, face: map => new THREE.MeshBasicMaterial({ map, toneMapped: false }) },
+  };
+  let labelPlates, labelFaces;
+  function setLabels(name) {
+    const style = STYLES[name] ?? STYLES.plaque;
+    if (!style.material) {
+      const sheet = Object.assign(document.createElement('canvas'), { width: PLATE.w, height: PLATE.h * labels.length });
+      const g = sheet.getContext('2d');
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      labels.forEach((text, i) => style.draw(g, text, i * PLATE.h));
+      const texture = new THREE.CanvasTexture(sheet);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = 8;
+      style.material = style.face(texture);
+    }
+    labelPlates.material = style.plate;
+    labelFaces.material = style.material;
+  }
   const red = new THREE.MeshStandardMaterial({ color: 0x9c1f1a, roughness: 0.5, metalness: 0.1 });
   const yellow = new THREE.MeshStandardMaterial({ color: 0xe0a83a, roughness: 0.6, metalness: 0.1 });
   const lens = new THREE.MeshStandardMaterial({ color: 0xdfe9ff, roughness: 0.2, metalness: 0.1 });
-
-  const labelShape = (text, width) => {
-    const geometry = new THREE.PlaneGeometry(width, width / 8), row = LABELS.indexOf(text), uv = geometry.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / SHEET_ROWS);
-    return geometry;
-  };
 
   const white = new THREE.MeshStandardMaterial({ color: 0x737e93, roughness: 0.85, metalness: 0.05 });
   const orange = new THREE.MeshStandardMaterial({ color: 0xc4643f, roughness: 0.7, metalness: 0.05 });
@@ -94,9 +133,6 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     // `z` is where the box's back sits.
     const box = (w, h, d, x, y, z, material) => add(new THREE.BoxGeometry(w, h, d), material, x, y, z + d / 2);
     const stud = (x, y, z) => add(new THREE.CylinderGeometry(0.006, 0.006, 0.005, 6).rotateX(Math.PI / 2), rail, x, y, z);
-    const label = (text, x, y, z, width) => {
-      return add(labelShape(text, width), ink, x, y, z);
-    };
 
     // The board: a frame with a screen just proud of it.
     const bx = at(BOARD.z);
@@ -118,7 +154,7 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       box(0.034, 0.08, 0.004, latch, y, 0.028, bezel);
       box(0.012, 0.056, 0.014, latch, y, 0.03, rail);
       for (let i = 0; i < 3; i++) box(w * 0.34, 0.006, 0.003, x, y - h / 2 + 0.06 + i * 0.016, 0.028, cable);
-      label(name, x - 0.02, y + h / 2 - 0.075, 0.0295, Math.min(0.26, w * 0.62));
+      label(wall, name, x, y + h / 2 - 0.08, 0.028, w > 0.4 ? 0.19 : 0.16);
     };
     const first = side > 0 ? 1 : 3;
     locker(0.6, 0.78, 0.46, 0.42, `STORAGE ${first}`);
@@ -144,7 +180,7 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
           add(shape, leaf, sx + dx, 1.46, 0.095);
         }
       });
-      label('GREENHOUSE', sx, 1.4, 0.181, 0.26);
+      label(wall, 'GREENHOUSE', sx, 1.4, 0.18, 0.19);
     } else {
       box(0.5, 0.92, 0.01, sx, 1.68, 0, panel);
       for (const shelf of [1.26, 1.68]) {
@@ -165,7 +201,7 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
         add(new THREE.CylinderGeometry(0.039, 0.039, 0.025, 16), orange, sx + dx, 1.84, 0.09);
         add(new THREE.CylinderGeometry(0.016, 0.022, 0.03, 12), rail, sx + dx, 1.905, 0.09);
       }
-      label('SPARES', sx, 2.08, 0.011, 0.26);
+      label(wall, 'SPARES', sx, 2.075, 0.01, 0.17);
     }
 
     // A short handrail in the back bay.
@@ -191,14 +227,14 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
         add(new THREE.CylinderGeometry(0.055, 0.055, 0.018, 20, 1, true), bezel, gx, y + dy, z);
         box(0.05, 0.018, 0.03, gx, y + dy, 0.008, bezel);
       }
-      label('FIRE', gx, y + 0.31, 0.001, 0.22);
+      label(wall, 'FIRE', gx, y + 0.32, 0, 0.16);
     } else {
       const y = 1.86;
       box(0.26, 0.28, 0.07, gx, y, 0, panel);
       box(0.24, 0.26, 0.008, gx, y, 0.07, bezel);
       box(0.24, 0.03, 0.002, gx, y + 0.075, 0.078, yellow);
       box(0.24, 0.03, 0.002, gx, y - 0.075, 0.078, yellow);
-      label('OXYGEN', gx, y, 0.0795, 0.2);
+      label(wall, 'OXYGEN', gx, y, 0.078, 0.17);
       box(0.07, 0.014, 0.014, gx, y - 0.112, 0.078, rail);
       // A torch in two clips.
       const ty = 1.5;
@@ -250,7 +286,7 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     }
     for (const x of [-0.45, 0.45]) for (const at of [0.3, 0.8, 1.34, 1.84]) disc(0.007, 0.005, x, at, 0.06, rail, 6);
     box(0.7, 0.012, 0.06, 0, 0, 0.06, rail);
-    add(labelShape('AIRLOCK', 0.34), ink, 0, 2.2, 0.002);
+    label(wall, 'AIRLOCK', 0, 2.23, 0, 0.3);
 
     // Left of the door: a space suit on its rack.
     {
@@ -298,7 +334,7 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
         box(0.03, 0.03, 0.13, x + side * 0.13, 1.52, 0.014, rail);
       }
       box(0.5, 0.03, 0.3, x, 0.1, 0.01, frame);
-      add(labelShape('SUIT 1', 0.26), ink, x, 1.98, 0.016);
+      label(wall, 'SUIT 1', x, 1.965, 0.014, 0.18);
     }
 
     // Right of the door: the chart, with the airlock's pressure panel and an air vent below.
@@ -313,7 +349,7 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       meshes.chart = { glass, surface };
 
       box(0.56, 0.26, 0.03, x, 0.84, 0, panel);
-      add(labelShape('PRESSURE', 0.2), ink, x + 0.1, 0.915, 0.031);
+      label(wall, 'PRESSURE', x + 0.1, 0.905, 0.03, 0.18);
       disc(0.085, 0.014, x - 0.16, 0.84, 0.03, bezel);
       disc(0.072, 0.002, x - 0.16, 0.84, 0.044, dark);
       for (let i = 0; i < 9; i++) { const a = -0.7 + i * 0.57; add(new THREE.PlaneGeometry(0.004, 0.014).translate(0, 0.06, 0).rotateZ(Math.PI / 2 - a), i > 6 ? orange : white, x - 0.16, 0.84, 0.0465); }
@@ -339,6 +375,13 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
   function footer(ctx, text) {
     ctx.font = `19px ${FONT}`; ctx.fillStyle = INK.faint; ctx.fillText(text, 20, H - 18);
   }
+
+  labelPlates = new THREE.Mesh(mergeGeometries(plates));
+  // Each face shows its own row of the sheet.
+  faces.forEach(({ attributes: { uv } }, row) => { for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / labels.length); });
+  labelFaces = new THREE.Mesh(mergeGeometries(faces));
+  body.add(labelPlates, labelFaces);
+  setLabels('plaque');
 
   function drawMissions() {
     const { surface } = meshes.missions, { ctx } = surface;
@@ -430,6 +473,8 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
   }
 
   return {
+    setLabels,
+    apart: [labelPlates, labelFaces], // Their material changes, so they stay out of the merged parts.
     glass: [meshes.missions.glass, meshes.notes.glass, meshes.chart.glass],
     displays: [
       { mesh: meshes.missions.glass, key: () => JSON.stringify([boards.tasks(), tracked()]), draw: drawMissions },

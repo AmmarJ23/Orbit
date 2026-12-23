@@ -389,7 +389,10 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // Right: what Orbit keeps of a Claude Code session and for how long.
   roomControls.build({
     px: SIDE.px, width: SIDE.w, parent: body, position: new THREE.Vector3(0.5, SIDE.top + 0.001, SIDE.z), tilt: FLAT,
-    groups: [{ ...PANELS.right[0], x: 22, y: 36, w: 256, h: 734, columns: 2, scale: 1.2 }],
+    groups: [
+      { ...PANELS.right[0], x: 22, y: 36, w: 256, h: 540, columns: 2, scale: 1.2 },
+      { ...PANELS.right[1], x: 22, y: 612, w: 256, h: 158, columns: 1, scale: 1.2 },
+    ],
   });
 
   // Cable pairs from a plug on each side of the overhead panel, clipped along the ceiling and down the
@@ -1587,7 +1590,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // The shell, panels and switches never move, so each material's parts become one mesh: hundreds of
   // draw calls fewer. Parts that react, move or light up on their own stay as they are.
   function mergeFixedParts() {
-    const apart = new Set([...pickable, ...roomControls.moving, hudMesh, ringMesh, ...screens.map(screen => screen.live.mesh)]);
+    const apart = new Set([...pickable, ...walls.apart, ...roomControls.moving, hudMesh, ringMesh, ...screens.map(screen => screen.live.mesh)]);
     for (const knob of Object.values(launchKnobs)) knob.traverse(part => apart.add(part));
     const groups = new Map();
     body.updateWorldMatrix(true, true);
@@ -1609,7 +1612,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
 
   const savedFov = camera.fov;
   return {
-    place, update, render, drag, zoomBy, setSessions, setLights, setScreens,
+    place, update, render, drag, zoomBy, setSessions, setLights, setLabels: walls.setLabels, setScreens,
     setDetail(choice) { detailRange = DETAILS[choice] ?? DETAILS.zoom; },
     get visible() { return room.visible; },
     powerOn() { power = -POWER.wait; update(0, clock); },

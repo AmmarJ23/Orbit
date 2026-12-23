@@ -60,6 +60,7 @@ export const PANELS = {
       minutes('agent-done-minutes', 'DONE', 'Done stays', [1, 5, 10, 15, 30, 60, 120, 240, 480, 1440]), minutes('agent-gone-minutes', 'REMOVE', 'Remove quiet after', [10, 30, 60, 120, 240, 480, 1440, 10080]),
       minutes('agent-silence-minutes', 'QUIET', 'Quiet working session is done after', [1, 5, 10, 15, 30, 60, 120, 240]), toggle('show-demo-agents', 'DEMO', 'Show demo agents'),
     ] },
+    { name: 'WALLS', controls: [knob('agent-room-labels', 'SIGNS', 'Wall labels', { plaque: 'PLAQUE', display: 'DISPLAY' })] },
   ],
 };
 

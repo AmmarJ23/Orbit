@@ -259,6 +259,14 @@ pub enum AgentRoomLights {
     Blue,
     Off,
 }
+// The labels on the control room's walls: engraved metal plates or lit displays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentRoomLabels {
+    #[default]
+    Plaque,
+    Display,
+}
 // How sharp the control room's screens are drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -418,6 +426,7 @@ pub struct Preferences {
     pub agent_room: AgentRoom,
     pub agent_room_opening: AgentRoomOpening,
     pub agent_room_lights: AgentRoomLights,
+    pub agent_room_labels: AgentRoomLabels,
     pub agent_room_detail: AgentRoomDetail,
     pub agent_centre: AgentCentre,
     pub agent_finished: AgentFinished,
@@ -502,6 +511,8 @@ struct StoredPreferences {
     #[serde(default)]
     agent_room_lights: AgentRoomLights,
     #[serde(default)]
+    agent_room_labels: AgentRoomLabels,
+    #[serde(default)]
     agent_room_detail: AgentRoomDetail,
     #[serde(default)]
     agent_centre: AgentCentre,
@@ -575,6 +586,7 @@ impl From<StoredPreferences> for Preferences {
             agent_room: stored.agent_room,
             agent_room_opening: stored.agent_room_opening,
             agent_room_lights: stored.agent_room_lights,
+            agent_room_labels: stored.agent_room_labels,
             agent_room_detail: stored.agent_room_detail,
             agent_centre: stored.agent_centre,
             agent_finished: stored.agent_finished,
@@ -634,6 +646,7 @@ impl Default for Preferences {
             agent_room: AgentRoom::Room,
             agent_room_opening: AgentRoomOpening::Push,
             agent_room_lights: AgentRoomLights::Amber,
+            agent_room_labels: AgentRoomLabels::Plaque,
             agent_room_detail: AgentRoomDetail::Zoom,
             agent_centre: AgentCentre::Auto,
             agent_finished: AgentFinished::Shared,

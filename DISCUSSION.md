@@ -344,10 +344,11 @@ Corrected on 2026-12-04: the control room is a first-person room, not a list pan
   - Overhead: **SKY**, **CARDS**, **DISPLAY**, **PROBES**, **ROOM**, and **AGENTS**. The **ASK** and **FAIL** lamps show the real sessions.
   - Pedestal: **LAUNCH** has the defaults for new sessions. **LEVERS** has the orbit speed and the craft for each planet.
   - Left console: keys for settings that need typing or a confirmation. A key opens the Settings card at that setting. The **REDMINE**, **CLICKUP**, and **CLAUDE** keys light when the source is connected.
-  - Right console: **TRACKING** has the transcript detail, the VPN, and the times.
+  - Right console: **TRACKING** has the transcript detail, the VPN, and the times. **WALLS** has the wall labels.
   - Select a switch to change it. Select the right half of a knob for the next option, or the left half for the previous one. You can also drag a knob or a lever. A tag beside the pointer shows the name, the value, and what a click does.
   - The controls use the inputs of the Settings card, so both always agree. A dash means that the setting does not apply now.
 - The **Control room lights** setting sets the colour of the ambient strips: amber (the default), blue, or off.
+- The **Wall labels** setting (the **SIGNS** knob on the right console) sets the style of the labels on the lockers and equipment, added on 2026-12-23. **Metal plaques** (the default) are engraved plates, red for the fire extinguisher. **Lit displays** are small dark modules with amber text. Before this, the labels were flat text in the font of the screens, which looked neither printed nor digital.
 - The Agents setting has two forms: **Control room** (the default) and **Glass panel**, a list at the station.
 - **Control room opening**, added on 2026-12-12 because the 2.2 s flight became annoying with daily use:
   - **Push-in** (the default): the camera leans towards the station and dissolves into the room, in about 0.6 s.

@@ -227,6 +227,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
   $('agent-room-opening').onchange = event => onPreferences({ agentRoomOpening: event.target.value });
   $('agent-centre').onchange = event => onPreferences({ agentCentre: event.target.value });
   $('agent-finished').onchange = event => onPreferences({ agentFinished: event.target.value });
+  $('agent-room-labels').onchange = event => onPreferences({ agentRoomLabels: event.target.value });
   $('agent-room-lights').onchange = event => onPreferences({ agentRoomLights: event.target.value });
   $('agent-room-detail').onchange = event => onPreferences({ agentRoomDetail: event.target.value });
   const minutes = (id, key, low, high, fallback) => {
@@ -312,6 +313,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
       for (const state of AGENT_STATES) $(`agent-style-${state}`).value = preferences[`agent${state[0].toUpperCase()}${state.slice(1)}`];
       $('agent-cap').value = preferences.agentCap;
       $('agent-room').value = preferences.agentRoom;
+      $('agent-room-labels').value = preferences.agentRoomLabels ?? 'plaque';
       $('agent-room-lights').value = preferences.agentRoomLights ?? 'amber';
       $('agent-room-detail').value = preferences.agentRoomDetail ?? 'zoom';
       $('agent-centre').value = preferences.agentCentre ?? 'auto';
