@@ -10,6 +10,7 @@ import { createAppController } from './app-controller.js';
 import { createAppUI, setupSettingsTabs } from './app-ui.js';
 import { createTasksView } from './tasks-view.js';
 import { createNotesView } from './notes-view.js';
+import { noteColor, noteTitle } from './notes-model.js';
 import { createProbes } from './probes.js';
 import { createProbeCallout } from './probe-callout.js';
 import { createPlanetNotes } from './planet-notes.js';
@@ -453,6 +454,14 @@ const controlRoom = createControlRoom({
   onAssign: (id, taskId) => agentsView.assign(id, taskId),
   onAttach: id => agentsView.attach(id),
   transcript: id => agentsView.transcript(id),
+  // The boards on the side walls.
+  boards: {
+    // A hidden task has no planet to fly to.
+    tasks: () => latestTasks.filter(task => !task.hidden).map(({ id, title, state }) => ({ id, title, state })),
+    notes: () => latestNotes.map(note => ({ id: note.id, title: noteTitle(note), body: note.body.replace(/^\s*[-+]\s+/gm, '').replace(/[#*`>[\]]/g, '').slice(0, 160), colour: noteColor(note, notesPreferences.colors), pinned: note.pinned, edited: note.edited })),
+  },
+  onNote: id => notesView.openNote(id),
+  onView: name => setView(name),
   // The panels work the Settings card's own inputs. Settings that need typing open the card.
   settings: formSettings({
     status: source => source === 'Claude' ? agentsView.connected : Boolean(controller.snapshot?.sources?.[source]?.connection?.connected),

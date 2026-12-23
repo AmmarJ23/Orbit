@@ -331,6 +331,11 @@ Corrected on 2026-12-04: the control room is a first-person room, not a list pan
   - The **Centre screen** setting: **Automatic** (the default), **Planet**, **Planet and sessions**, or **Sessions**. Automatic shows the planet up to 6 sessions, the planet beside the board up to 14, and the board alone past 14. **BOARD** changes the view until you leave the room.
   - The **Finished sessions** setting: **Share a screen** (the default) or **One screen each**. Past six sessions, finished sessions share the screens that the others leave free, at most four on each. Select a tile to choose it; the soft keys then act on it. When six sessions are not finished, finished ones are on the board only.
   - The display on the left console counts the sessions that no screen shows.
+- **Side walls**, added on 2026-12-23 because the walls looked empty. `desktop/src/room-walls.js` builds them.
+  - Right: the mission board. It lists the tasks in progress, not started, and completed (at most three completed). Select a task to leave the room and fly to its planet. Hidden tasks are not on the board, because they have no planet. The task on the planet screen is highlighted.
+  - Left: the notes board. It shows up to eight notes as cards in clips, the pinned notes first, then the latest edits. Select a card to open the note. Free clips stay empty.
+  - The header and the footer of a board open **Tasks** or **Notes**. The footer says how many items do not fit.
+  - Lockers, a fire extinguisher, an oxygen box, a torch, and two short handrails are decoration.
 - **Settings panels**, added on 2026-12-22: the controls on the overhead panel, the pedestal, and the side consoles are the settings. Before this, they were decoration. `desktop/src/room-settings.js` says which setting is where, and `desktop/src/room-controls.js` builds the hardware.
   - Overhead: **SKY**, **CARDS**, **DISPLAY**, **PROBES**, **ROOM**, and **AGENTS**. The **ASK** and **FAIL** lamps show the real sessions.
   - Pedestal: **LAUNCH** has the defaults for new sessions. **LEVERS** has the orbit speed and the craft for each planet.

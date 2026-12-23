@@ -9,6 +9,7 @@ import { drawAgentMark, MARK_FACETS } from './agent-mark.js';
 import { radialFade, verticalFade } from './canvas-paint.js';
 import { createRoomControls } from './room-controls.js';
 import { PANELS, localSettings } from './room-settings.js';
+import { createRoomWalls } from './room-walls.js';
 import { arrange, boardLayout, byUrgency, centreMode, listMode } from './session-board.js';
 
 const deg = THREE.MathUtils.degToRad;
@@ -100,7 +101,8 @@ function canvasTexture(width, height, draw, { repeat, detail = 1 } = {}) {
   return texture;
 }
 
-export function createControlRoom({ scene, camera, station, centre, glowTexture, targets, anchorOf, launcher, onAck, onAssign, onAttach, transcript, settings = localSettings() }) {
+export function createControlRoom({ scene, camera, station, centre, glowTexture, targets, anchorOf, launcher, onAck, onAssign, onAttach, transcript, onNote, onView, settings = localSettings(),
+  boards = { tasks: () => targets().map(target => ({ ...target, state: 'in-progress' })), notes: () => [] } }) {
   const room = new THREE.Group();
   room.visible = false;
   scene.add(room);
@@ -196,16 +198,6 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     box(0.02, 0.02, 1.1, side * 1.6, 1.05, 0.85, frame);
     box(0.02, 0.015, 1.1, side * 1.6, 0.03, 0.85, led);
     box(0.04, 0.04, 1.1, side * 1.59, CEILING - 0.02, 0.85, frame);
-    // A round handrail that turns into the wall at both ends, with a bracket on the middle rib.
-    const hold = new THREE.CatmullRomCurve3([[1.61, 0.43], [1.54, 0.43], [1.505, 0.465], [1.505, 0.6], [1.505, 1.13], [1.505, 1.265], [1.54, 1.3], [1.61, 1.3]].map(([x, z]) => new THREE.Vector3(side * x, 1.72, z)));
-    body.add(new THREE.Mesh(new THREE.TubeGeometry(hold, 64, 0.018, 10), rail));
-    for (const z of [0.43, 1.3]) {
-      const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.012, 16).rotateZ(Math.PI / 2), bezel);
-      flange.position.set(side * 1.605, 1.72, z);
-      body.add(flange);
-    }
-    box(0.06, 0.03, 0.03, side * 1.535, 1.72, 0.9, bezel);
-    box(0.045, 0.05, 0.045, side * 1.505, 1.72, 0.9, bezel);
   }
   box(3.16, 0.03, 0.03, 0, CEILING - 0.015, 1.405, frame);
   // Canopy: six ribs from the sill to the ceiling, bowed out at mid height, so the panes are facets.
@@ -1273,7 +1265,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const states = sessions.map(session => session.state).sort();
     return `${states}|${offScreen()}|${states.includes('waiting') ? beat(time) : ''}`;
   }
+  const walls = createRoomWalls({
+    body, boards, materials: { panel, frame, bezel, rail, cable, shell }, tracked: () => targetId,
+    tools: { INK, FONT, clip, sharpen, screenCanvas, scanlines },
+  });
   const displays = [
+    ...walls.displays,
     ...screens.map(screen => ({ mesh: screen.glass, key: () => screenKey(screen), draw: time => drawScreen(screen, time) })),
     ...screens.map(screen => ({ mesh: screen.live.mesh, key: time => screen.live.mode === 'working' ? beat(time) : 'still', draw: time => { if (screen.live.mode === 'working') drawLive(screen, time); } })),
     { mesh: hudMesh, key: hudKey, draw: drawHud },
@@ -1517,7 +1514,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   }
 
   const raycaster = new THREE.Raycaster();
-  const pickable = [...screens.map(screen => screen.glass), planetScreen.glass, launch.glass, ...keys, ...roomControls.plates];
+  const pickable = [...screens.map(screen => screen.glass), planetScreen.glass, launch.glass, ...walls.glass, ...keys, ...roomControls.plates];
   function hit(pointer) {
     raycaster.setFromCamera(pointer, camera);
     const found = raycaster.intersectObjects(pickable, false)[0];
@@ -1525,6 +1522,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const action = found.object.userData.action;
     if (action.type === 'setting') return { ...action, uv: found.uv };
     const [u, v] = [found.uv.x, 1 - found.uv.y];
+    if (action.type === 'missions' || action.type === 'notes') return walls.hit(action.type, u, v);
     // Physical keys: soft keys on the bezel strips and the launch panel's knobs and button.
     if (action.type === 'key') {
       if (action.key === 'track') return hit.track(screens[action.slot].session?.taskId);
@@ -1644,12 +1642,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     },
     // True when the pointer is over something that reacts to a click.
     pick(pointer) { const action = hit(pointer); return action?.type === 'setting' ? roomControls.active(action) : Boolean(action); },
-    // The setting under the pointer, or the one being turned: { name, value, hint }.
+    // The setting, task or note under the pointer, or the setting being turned: { name, value, hint }.
     describe(pointer) {
       const { held } = roomControls;
       if (held) return roomControls.describe({ cell: held }, { x: 1 });
       const action = hit(pointer);
-      return action?.type === 'setting' ? roomControls.describe(action, action.uv) : null;
+      return action?.type === 'setting' ? roomControls.describe(action, action.uv) : action?.tag ?? null;
     },
     // Takes hold of the knob or lever under the pointer. While it is held, drags go to turnHeld().
     grab(pointer) { const action = hit(pointer); return action?.type === 'setting' && roomControls.grab(action, action.uv); },
@@ -1662,6 +1660,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       if (action.type === 'setting') { roomControls.press(action, action.uv, raycaster.ray); return null; }
       if (action.type === 'track') targetId = action.taskId;
       if (action.type === 'focus') return action.taskId;
+      if (action.type === 'note') onNote?.(action.id);
+      if (action.type === 'view') onView?.(action.name);
       if (action.type === 'log') pageLog(screens[action.slot]);
       if (action.type === 'board') { override = mode() === 'planet' ? listMode(centreChoice, sessions.length) : 'planet'; picked = null; }
       if (action.type === 'page') page = action.page;
