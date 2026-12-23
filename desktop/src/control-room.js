@@ -752,6 +752,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     camera.position.copy(eyeWorld);
     camera.up.copy(roomUp);
     camera.lookAt(lookAt);
+    walls.look(-Math.sin(look.yaw) * Math.cos(look.pitch), Math.sin(look.pitch));
   }
   function lookBy(yaw, pitch) {
     look.yawTo += yaw; // All the way round.
@@ -1409,12 +1410,13 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const fillFull = fill.intensity, glowFull = glow.intensity;
   const stripColour = new THREE.Color(CLAUDE);
   // Sunlight from the scene also reaches the shell, so the dark comes from the surfaces themselves.
-  // Parts that set their own colour elsewhere (strips, lamps, screens) are left out.
+  // Parts that set their own colour elsewhere (strips, lamps, screens) are left out. So is the corridor
+  // behind the hatch: the rest of the station has its own power.
   const ownColour = new Set([led, launchButtonMaterial, ...buttons.map(button => button.material), ...screens.map(screen => screen.lampMaterial), ...circuits.map(({ panel }) => panel.glass.material)]);
   const surfaces = new Map();
   body.traverse(object => {
     const material = object.isMesh ? object.material : null;
-    if (material && !material.transparent && !ownColour.has(material)) surfaces.set(material, material.color.clone());
+    if (material?.color && !material.transparent && !ownColour.has(material)) surfaces.set(material, material.color.clone());
   });
   let power = Infinity; // Seconds since power-on.
   let mains = 1; // The main lights' level; the lamps follow it.

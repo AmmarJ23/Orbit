@@ -7,6 +7,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createDecals, needleAngle } from './room-decals.js';
 import { buildSuit } from './room-suit.js';
+import { buildCorridor } from './room-corridor.js';
 
 const BOARD = { w: 0.456, h: 0.912, tex: [400, 800], z: 0.595, y: 1.66 };
 const WALL = 1.61; // The walls' inner face, from the middle of the room.
@@ -130,7 +131,9 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
   const film = new THREE.MeshBasicMaterial({ color: 0xe9a8dc, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   const decals = createDecals(), { print, material: ink } = decals;
 
+  const reflection = new THREE.MeshBasicMaterial({ color: 0xcfe0ff, transparent: true, opacity: 0.05, depthWrite: false });
   const meshes = {};
+  let corridor;
   for (const [side, kind] of [[1, 'missions'], [-1, 'notes']]) {
     // In this group x runs along the wall, y is up, and z points into the room. `at` gives the x of
     // a place on the wall from its z in the room.
@@ -469,11 +472,16 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       for (let i = 0; i < 16; i++) { const a = (i + 0.5) * Math.PI / 8; gear.holes.push(new THREE.Path().absarc(Math.cos(a) * 0.194, Math.sin(a) * 0.194, 0.0135, 0, Math.PI * 2)); }
       add(new THREE.ExtrudeGeometry(gear, { depth: 0.01, bevelEnabled: false, curveSegments: 10 }), cable, 0, cy, 0.05);
 
-      // The window: two panes in a bolted ring.
-      disc(0.162, 0.05, 0, cy, 0.03, bezel, 56);
+      // The window, in a bolted ring. The rest of the station is behind it.
+      disc(0.162, 0.004, 0, cy, 0.0325, cable, 56);
+      const collar = new THREE.Shape().absarc(0, 0, 0.162, 0, Math.PI * 2);
+      collar.holes.push(new THREE.Path().absarc(0, 0, 0.1195, 0, Math.PI * 2));
+      add(new THREE.ExtrudeGeometry(collar, { depth: 0.05, bevelEnabled: false, curveSegments: 28 }), bezel, 0, cy, 0.03);
+      corridor = buildCorridor({ glass: back - 0.083, radius: 0.121, behind: 0.0455 });
+      corridor.mesh.position.set(0, cy, back);
+      wall.add(corridor.mesh);
+      for (const [x, long, wide] of [[-0.03, 0.17, 0.02], [0.006, 0.185, 0.007]]) add(new THREE.PlaneGeometry(wide, long).rotateZ(-0.6), reflection, x, cy, 0.0838);
       add(new THREE.TorusGeometry(0.122, 0.012, 12, 56), rail, 0, cy, 0.08);
-      disc(0.118, 0.003, 0, cy, 0.08, dark, 56);
-      for (const [x, long, wide] of [[-0.03, 0.17, 0.02], [0.006, 0.185, 0.007]]) add(new THREE.PlaneGeometry(wide, long).rotateZ(-0.6), sheen, x, cy, 0.0838);
       for (let i = 0; i < 12; i++) { const a = (i + 0.5) * Math.PI / 6; disc(0.006, 0.005, Math.cos(a) * 0.147, cy + Math.sin(a) * 0.147, 0.08, rail, 6); }
 
       // The crank: a shaft to the gear, a dial that says which way to turn, a folded arm, and a grip.
@@ -770,7 +778,8 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
 
   return {
     setLabels,
-    apart: [labelPlates, labelFaces], // Their material changes, so they stay out of the merged parts.
+    apart: [labelPlates, labelFaces, corridor.mesh], // The labels change material and the corridor places its own points, so they stay out of the merged parts.
+    look: corridor.look,
     glass: [meshes.missions.glass, meshes.notes.glass, meshes.chart.glass],
     displays: [
       { mesh: meshes.missions.glass, key: () => JSON.stringify([boards.tasks(), tracked()]), draw: drawMissions },
