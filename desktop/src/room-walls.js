@@ -149,8 +149,8 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       box(0.5, 0.92, 0.01, sx, 1.68, 0, panel);
       for (const shelf of [1.26, 1.68]) {
         box(0.5, 0.018, 0.18, sx, shelf, 0.01, frame);
-        box(0.5, 0.012, 0.012, sx, shelf + 0.075, 0.178, rail);
-        for (const dx of [-0.244, 0.244]) box(0.012, 0.09, 0.012, sx + dx, shelf + 0.04, 0.178, rail);
+        box(0.492, 0.012, 0.012, sx, shelf + 0.075, 0.174, rail); // Set in from the shelf's edges: flush faces flicker.
+        for (const dx of [-0.24, 0.24]) box(0.012, 0.072, 0.012, sx + dx, shelf + 0.045, 0.174, rail);
       }
       const spare = (dx, shelf, w, h, material) => {
         box(w, h, 0.13, sx + dx, shelf + 0.009 + h / 2, 0.025, material);
@@ -322,7 +322,7 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       for (const dx of [0.02, 0.1, 0.18]) { disc(0.024, 0.01, x + dx, 0.815, 0.03, bezel, 20); disc(0.016, 0.016, x + dx, 0.815, 0.03, dx > 0.15 ? red : rail, 20); }
       box(0.56, 0.42, 0.02, x, 0.42, 0, frame);
       box(0.5, 0.36, 0.004, x, 0.42, 0.02, cable);
-      for (let i = 0; i < 9; i++) { const mesh = box(0.5, 0.026, 0.006, x, 0.26 + i * 0.04, 0.026, panel); mesh.rotation.x = 0.5; }
+      for (let i = 0; i < 9; i++) { const mesh = box(0.49, 0.026, 0.006, x, 0.26 + i * 0.04, 0.026, panel); mesh.rotation.x = 0.5; }
     }
   }
 

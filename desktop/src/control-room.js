@@ -278,9 +278,17 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
 
   // Dash: a carbon top, a glare shield up to the sill and a fascia down to the floor, with an
   // ambient strip under the front lip.
+  // Each piece of the top is a wedge that meets its neighbours edge to edge: pieces that overlap in one
+  // plane flicker. The weave keeps its size across the wedge.
+  const wedge = new THREE.BoxGeometry(1, 0.05, 0.66);
+  for (let i = 0, { position, uv } = wedge.attributes, slope = Math.tan(deg(5)); i < position.count; i++) {
+    const x = Math.sign(position.getX(i)) * (1.33 - position.getZ(i)) * slope;
+    position.setX(i, x);
+    if (!wedge.attributes.normal.getX(i)) uv.setX(i, x / (2 * 1.66 * slope) + 0.5);
+  }
   for (let az = -95; az <= 95; az += 10) {
     const a = deg(az);
-    arcBox(a, 1.33, 0.82, 2 * 1.66 * Math.sin(deg(5)) + 0.02, 0.05, 0.66, dash);
+    arcBox(a, 1.33, 0.82, 1, 0.05, 0.66, dash).geometry = wedge;
     arcBox(a, 1.63, 1.07, 2 * 1.63 * Math.sin(deg(5)) + 0.02, 0.5, 0.05, shell);
     arcBox(a, 1.0, 0.4, 2 * 1.0 * Math.sin(deg(5)) + 0.02, 0.8, 0.05, shell);
     arcBox(a, 0.985, 0.785, 2 * 1.0 * Math.sin(deg(5)) + 0.02, 0.014, 0.014, led);
