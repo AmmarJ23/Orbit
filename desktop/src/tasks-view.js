@@ -9,7 +9,7 @@ const logos = { Redmine: redmineLogo, ClickUp: clickupLogo };
 
 const $ = id => document.getElementById(id);
 
-export function createTasksView({ controller, focusTask, setView }) {
+export function createTasksView({ controller, showTask, leave }) {
   const view = $('tasks-view');
   const collapsed = new Set();
   // Lists longer than this start collapsed; `toggled` records the lists the reader has flipped.
@@ -22,6 +22,7 @@ export function createTasksView({ controller, focusTask, setView }) {
   let showHidden = true;
   let filter = 'all';
   let query = '';
+  let revealed = null; // The task that `reveal` points out, until the view closes.
 
   function setOpen(value) {
     if (value === open) return;
@@ -36,8 +37,13 @@ export function createTasksView({ controller, focusTask, setView }) {
       closing = setTimeout(() => { view.classList.remove('closing'); view.hidden = true; }, 140);
     }
     if (value) { draw(); $('tasks-search').focus(); }
+    else revealed = null;
   }
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && open && !document.querySelector('dialog[open]')) setView('overview'); });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !open || document.querySelector('dialog[open]')) return;
+    event.preventDefault(); // One press closes one thing: the Agents view listens too.
+    leave();
+  });
   $('tasks-search').oninput = event => { query = event.target.value.trim().toLowerCase(); draw(); };
   $('tasks-show-hidden').onchange = event => { showHidden = event.target.checked; draw(); };
   function setFilter(value) {
@@ -82,6 +88,7 @@ export function createTasksView({ controller, focusTask, setView }) {
     row.style.setProperty('--depth', depth);
     row.dataset.state = task.state;
     row.dataset.hidden = String(!!task.hidden);
+    row.classList.toggle('revealed', task.id === revealed);
     const caret = Object.assign(document.createElement('button'), { type: 'button', className: 'caret' });
     caret.hidden = visibleKids.length === 0;
     caret.setAttribute('aria-expanded', String(!collapsed.has(task.id)));
@@ -92,7 +99,7 @@ export function createTasksView({ controller, focusTask, setView }) {
       Object.assign(document.createElement('span'), { textContent: (task.source === 'Redmine' ? '#' + task.externalId + ' ' : '') + task.title }));
     title.title = task.hidden ? 'Hidden from the scene' : 'Show in orbit';
     title.disabled = task.hidden;
-    title.onclick = () => { setView('overview'); focusTask(task.id); };
+    title.onclick = () => showTask(task.id);
     const actions = cell('tree-actions');
     // A parent offers its whole branch as well as itself, matching ClickUp's nesting.
     if (kids.length) {
@@ -188,7 +195,25 @@ export function createTasksView({ controller, focusTask, setView }) {
     body.replaceChildren(...sections);
     body.scrollTop = scroll;
   }
+  // Opens every list and branch round one task, points it out and scrolls to it. Call it once the
+  // view is open.
+  function reveal(id) {
+    const task = byId.get(id);
+    if (!task) return;
+    revealed = id;
+    query = ''; $('tasks-search').value = '';
+    const source = task.source ?? 'Redmine', name = task.project ?? 'No list', key = source + '|' + name;
+    const list = tasks.filter(item => (item.source ?? 'Redmine') === source && (item.project ?? 'No list') === name);
+    if (list.length > LIST_OPEN_MAX) toggled.add(key); else toggled.delete(key);
+    const { children } = tree(list);
+    for (const [parent] of children) if (parent !== id && branchIds(byId.get(parent), children).includes(id)) collapsed.delete(parent);
+    if (filter !== 'all' && filter !== source) setFilter('all'); else draw();
+    const row = $('tasks-body').querySelector('.tree-row.revealed');
+    row?.scrollIntoView({ block: 'center' });
+    row?.querySelector('.tree-title').focus({ preventScroll: true });
+  }
   return {
+    reveal,
     render(snapshot) { tasks = snapshot.tasks; byId = new Map(tasks.map(task => [task.id, task])); draw(); },
     setOpen,
     // Shows the tab filtered to one source; the caller switches views.

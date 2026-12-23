@@ -19,7 +19,7 @@ function load() {
   try { return JSON.parse(localStorage.getItem(STORE)) ?? []; } catch { return []; }
 }
 
-export function createAgentsView({ onSessions, onPreferences, focusTask, setView }) {
+export function createAgentsView({ onSessions, onPreferences, focusTask, setView, leave }) {
   let demo = load();
   let real = [];
   let connected = false;
@@ -295,7 +295,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
     };
   }
 
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && open && !document.querySelector('dialog[open]')) setView('overview'); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.defaultPrevented && open && !document.querySelector('dialog[open]')) leave(); });
   setInterval(() => { if (open) drawRoom(); }, 30000);
   $('claude-code-settings').hidden = !LIVE;
   combine();

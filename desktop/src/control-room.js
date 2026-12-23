@@ -101,7 +101,7 @@ function canvasTexture(width, height, draw, { repeat, detail = 1 } = {}) {
   return texture;
 }
 
-export function createControlRoom({ scene, camera, station, centre, glowTexture, targets, anchorOf, launcher, onAck, onAssign, onAttach, transcript, onNote, onView, settings = localSettings(),
+export function createControlRoom({ scene, camera, station, centre, glowTexture, targets, anchorOf, launcher, onAck, onAssign, onAttach, transcript, onTask, onNote, onView, settings = localSettings(),
   boards = { tasks: () => targets().map(target => ({ ...target, state: 'in-progress' })), notes: () => [] } }) {
   const room = new THREE.Group();
   room.visible = false;
@@ -1660,6 +1660,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       if (action.type === 'setting') { roomControls.press(action, action.uv, raycaster.ray); return null; }
       if (action.type === 'track') targetId = action.taskId;
       if (action.type === 'focus') return action.taskId;
+      if (action.type === 'task') { if (!onTask) return action.taskId; onTask(action.taskId); }
       if (action.type === 'note') onNote?.(action.id);
       if (action.type === 'view') onView?.(action.name);
       if (action.type === 'log') pageLog(screens[action.slot]);

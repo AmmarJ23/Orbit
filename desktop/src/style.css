@@ -289,6 +289,7 @@ body.panel-open :is(.intro,.sources,.scene-hint,#selection,#probe-callout,#probe
 .tasks-view ul{list-style:none;margin:0;padding:0}
 .tree-row{display:grid;grid-template-columns:calc(26px + var(--depth) * 22px) minmax(0,1fr) var(--cols);align-items:center;gap:8px;min-height:36px;border-radius:8px}
 .tree-row:hover,.tree-row:focus-within{background:#1e2a4366}
+.tree-row.revealed{background:#79bfff24}
 .caret{border:0;background:transparent;color:var(--muted);width:26px;height:28px;padding:0;justify-self:end}
 .caret::before{content:'';display:inline-block;width:5px;height:5px;border-right:1.5px solid;border-bottom:1.5px solid;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
 .caret[aria-expanded=false]::before{transform:rotate(-45deg)}.caret[hidden]{display:inline-block!important;visibility:hidden}

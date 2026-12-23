@@ -460,8 +460,9 @@ const controlRoom = createControlRoom({
     tasks: () => latestTasks.filter(task => !task.hidden).map(({ id, title, state }) => ({ id, title, state })),
     notes: () => latestNotes.map(note => ({ id: note.id, title: noteTitle(note), body: note.body.replace(/^\s*[-+]\s+/gm, '').replace(/[#*`>[\]]/g, '').slice(0, 160), colour: noteColor(note, notesPreferences.colors), pinned: note.pinned, edited: note.edited })),
   },
-  onNote: id => notesView.openNote(id),
-  onView: name => setView(name),
+  onTask: id => { openOverRoom('tasks'); tasksView.reveal(id); },
+  onNote: id => notesView.openNote(id, () => openOverRoom('notes')),
+  onView: name => openOverRoom(name),
   // The panels work the Settings card's own inputs. Settings that need typing open the card.
   settings: formSettings({
     status: source => source === 'Claude' ? agentsView.connected : Boolean(controller.snapshot?.sources?.[source]?.connection?.connected),
@@ -725,6 +726,7 @@ function letGo() { controlRoom.release(); roomGrip = null; }
 // Hover reveals a label for waiting planets, or for any planet while labels are off.
 canvas.addEventListener('pointermove', e => {
   if (passage.inside) {
+    if (overRoom) { canvas.style.cursor = ''; return; }
     pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
     if (roomGrip) {
       // A small slip of the hand is still a click.
@@ -752,7 +754,7 @@ canvas.addEventListener('pointermove', e => {
 // as a wheel with Ctrl.
 const zoomRoom = (factor, e) => {
   e.preventDefault();
-  if (passage.inside) controlRoom.zoomBy(factor, { x: e.clientX / innerWidth * 2 - 1, y: -e.clientY / innerHeight * 2 + 1 });
+  if (passage.inside && !overRoom) controlRoom.zoomBy(factor, { x: e.clientX / innerWidth * 2 - 1, y: -e.clientY / innerHeight * 2 + 1 });
 };
 canvas.addEventListener('wheel', e => {
   if (!passage.inside) return;
@@ -766,7 +768,7 @@ canvas.addEventListener('pointerleave', () => { showRoomTag(null); hovered = nul
 canvas.addEventListener('pointerdown', e => {
   if (passage.moving) { down = null; passage.finish(); return; }
   down = {x:e.clientX, y:e.clientY};
-  if (!passage.inside || e.button !== 0) return;
+  if (!passage.inside || overRoom || e.button !== 0) return;
   pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
   if (controlRoom.grab(pointer)) { roomGrip = { moved: false }; canvas.setPointerCapture(e.pointerId); }
 });
@@ -775,9 +777,11 @@ canvas.addEventListener('pointerup', e => {
   if (roomGrip) { const { moved } = roomGrip; letGo(); if (moved) { down = null; return; } }
   if (!down || travel.active || Math.hypot(e.clientX-down.x,e.clientY-down.y)>5) return;
   if (passage.inside) {
+    down = null;
+    if (overRoom) { closeOverRoom(); return; } // A click beside the panel goes back to the room.
     pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);
     const focus = controlRoom.click(pointer);
-    down = null;
+    if (overRoom) { showRoomTag(null); return; }
     // Labels and Motion change only once they are saved, so the tag is read again then.
     const retag = () => { if (passage.inside && roomTag.classList.contains('on')) showRoomTag(controlRoom.describe(pointer), e); };
     showRoomTag(controlRoom.describe(pointer), e);
@@ -1392,8 +1396,27 @@ function applySnapshot(snapshot, { settle, animate }) {
 }
 // Overview, Tasks and Notes are the header's views; Tasks and Notes float over the scene.
 let currentView = 'overview';
+// Tasks or Notes, opened from a board in the control room. It lies over the room: the view stays
+// Agents, and closing it leaves you in your seat.
+let overRoom = null;
+function openOverRoom(name) {
+  overRoom = name;
+  tasksView.setOpen(name === 'tasks');
+  notesView.setOpen(name === 'notes');
+}
+const closeOverRoom = () => openOverRoom(null);
+// Closes the Tasks or Notes view: back to the room when it lies over it, or else to the overview.
+const leaveView = () => { if (overRoom) closeOverRoom(); else setView('overview'); };
+// Goes to a task's planet, out of the control room if need be.
+function showTask(id) {
+  const inRoom = currentView === 'agents' && agentRoom === 'room';
+  if (inRoom) pendingFocus = taskPlanets.has(id) ? id : null;
+  setView('overview');
+  if (!inRoom) focusTask(id);
+}
 function setView(name) {
   const leaving = currentView;
+  overRoom = null;
   currentView = name;
   tasksView.setOpen(name === 'tasks');
   notesView.setOpen(name === 'notes');
@@ -1408,11 +1431,12 @@ function setView(name) {
   }
 }
 for (const button of document.querySelectorAll('.nav-tabs [data-view]')) button.onclick = () => setView(button.dataset.view);
-tasksView = createTasksView({ controller: () => controller, focusTask, setView });
+tasksView = createTasksView({ controller: () => controller, showTask, leave: leaveView });
 const agentsView = createAgentsView({
   onSessions: sessions => { agents.apply(sessions); controlRoom.setSessions(sessions, taskTitle); },
   onPreferences: patch => controller.savePreferences(patch),
   focusTask, setView,
+  leave: () => { if (!overRoom) setView('overview'); }, // The view over the room closes itself.
 });
 launchConsole = createLaunchConsole({
   agentsView,
@@ -1420,7 +1444,7 @@ launchConsole = createLaunchConsole({
   launchRect: () => controlRoom.launchRect(),
   openAgentSettings: () => { openSettings(); $('agents-settings-tab').click(); $('agent-claude-path').focus(); },
 });
-notesView = createNotesView({ controller: () => controller, focusTask, setView });
+notesView = createNotesView({ controller: () => controller, showTask, setView, leave: leaveView });
 const probeCallout = createProbeCallout({ controller: () => controller, focusTask, openNote: id => notesView.openNote(id) });
 ui = createAppUI({ controller: () => controller, selectTask: focusTask, selectedId: () => selected?.userData.task.id, switchSystem, openTasks: source => { tasksView.filter(source); setView('tasks'); } });
 for (const input of document.querySelectorAll('.prefs-panel input, .prefs-panel select, #pause, #labels-toggle')) input.disabled = true;

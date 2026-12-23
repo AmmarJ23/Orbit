@@ -227,7 +227,7 @@ export function createRoomWalls({ body, materials, boards, tools, tracked }) {
       if (y < HEAD - 8 || y > H - FOOT) return { type: 'view', name: kind === 'missions' ? 'tasks' : 'notes' };
       if (kind === 'missions') {
         const row = missionRows(boards.tasks()).rows.find(item => item.type === 'task' && y >= item.y && y < item.y + item.h);
-        return row ? { type: 'focus', taskId: row.task.id, tag: { name: row.task.title, value: row.group.label[0] + row.group.label.slice(1).toLowerCase(), hint: 'Click to fly there' } } : null;
+        return row ? { type: 'task', taskId: row.task.id, tag: { name: row.task.title, value: row.group.label[0] + row.group.label.slice(1).toLowerCase(), hint: 'Click to open' } } : null;
       }
       const note = shown().find((item, i) => { const [cx, cy] = place(i); return x >= cx && x < cx + CARD.w && y >= cy - 6 && y < cy + CARD.h; });
       return note ? { type: 'note', id: note.id, tag: { name: note.title, value: note.pinned ? 'Pinned note' : 'Note', hint: 'Click to open' } } : null;
