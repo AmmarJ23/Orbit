@@ -336,7 +336,8 @@ Corrected on 2026-12-04: the control room is a first-person room, not a list pan
   - Left: the notes board. It shows up to eight notes as cards in clips, the pinned notes first, then the latest edits. Select a card to open the note over the room. Free clips stay empty.
   - The header and the footer of a board open **Tasks** or **Notes** over the room. The footer says how many items do not fit.
   - Changed on 2026-12-23: these views first left the room, which broke the flow. Now they lie over it. Press Esc, click beside the view, or select **Agents** to go back to your seat. Select a task's title in the view to leave the room and fly to its planet.
-  - Lockers, a fire extinguisher, an oxygen box, a torch, and two short handrails are decoration.
+  - Back wall: a closed airlock door with a porthole, added on 2026-12-23 when the view became free to turn all the way round.
+  - The door, lockers, a fire extinguisher, an oxygen box, a torch, and two short handrails are decoration.
 - **Settings panels**, added on 2026-12-22: the controls on the overhead panel, the pedestal, and the side consoles are the settings. Before this, they were decoration. `desktop/src/room-settings.js` says which setting is where, and `desktop/src/room-controls.js` builds the hardware.
   - Overhead: **SKY**, **CARDS**, **DISPLAY**, **PROBES**, **ROOM**, and **AGENTS**. The **ASK** and **FAIL** lamps show the real sessions.
   - Pedestal: **LAUNCH** has the defaults for new sessions. **LEVERS** has the orbit speed and the craft for each planet.

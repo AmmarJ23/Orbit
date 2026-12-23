@@ -1,5 +1,5 @@
 // The control room's side walls: a mission board with the tasks on the right, a notes board on the
-// left, and lockers and emergency gear round them. The boards are screens: control-room.js redraws
+// left, lockers and emergency gear round them, and an airlock door at the back. The boards are screens: control-room.js redraws
 // one only when its key changes, and sends clicks to `hit`.
 import * as THREE from 'three';
 
@@ -39,8 +39,9 @@ export function createRoomWalls({ body, materials, boards, tools, tracked }) {
   const [W, H] = BOARD.tex;
 
   // Stencilled labels share one sheet, so they merge into one mesh.
-  const LABELS = ['STORAGE 1', 'STORAGE 2', 'STORAGE 3', 'STORAGE 4', 'SUITS', 'TOOLS', 'FIRE', 'OXYGEN'];
-  const sheet = Object.assign(document.createElement('canvas'), { width: 512, height: 512 });
+  const LABELS = ['STORAGE 1', 'STORAGE 2', 'STORAGE 3', 'STORAGE 4', 'SUITS', 'TOOLS', 'FIRE', 'OXYGEN', 'AIRLOCK'];
+  const SHEET_ROWS = 16; // Room for more labels; the sheet is 64 units a row.
+  const sheet = Object.assign(document.createElement('canvas'), { width: 512, height: SHEET_ROWS * 64 });
   const g = sheet.getContext('2d');
   g.font = `bold 44px ${FONT}`; g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   LABELS.forEach((label, i) => g.fillText(label, 256, i * 64 + 33));
@@ -51,6 +52,12 @@ export function createRoomWalls({ body, materials, boards, tools, tracked }) {
   const red = new THREE.MeshStandardMaterial({ color: 0x9c1f1a, roughness: 0.5, metalness: 0.1 });
   const yellow = new THREE.MeshStandardMaterial({ color: 0xe0a83a, roughness: 0.6, metalness: 0.1 });
   const lens = new THREE.MeshStandardMaterial({ color: 0xdfe9ff, roughness: 0.2, metalness: 0.1 });
+
+  const labelShape = (text, width) => {
+    const geometry = new THREE.PlaneGeometry(width, width / 8), row = LABELS.indexOf(text), uv = geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / SHEET_ROWS);
+    return geometry;
+  };
 
   const meshes = {};
   for (const [side, kind] of [[1, 'missions'], [-1, 'notes']]) {
@@ -66,9 +73,7 @@ export function createRoomWalls({ body, materials, boards, tools, tracked }) {
     const box = (w, h, d, x, y, z, material) => add(new THREE.BoxGeometry(w, h, d), material, x, y, z + d / 2);
     const stud = (x, y, z) => add(new THREE.CylinderGeometry(0.006, 0.006, 0.005, 6).rotateX(Math.PI / 2), rail, x, y, z);
     const label = (text, x, y, z, width) => {
-      const geometry = new THREE.PlaneGeometry(width, width / 8), row = LABELS.indexOf(text), uv = geometry.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / LABELS.length);
-      return add(geometry, ink, x, y, z);
+      return add(labelShape(text, width), ink, x, y, z);
     };
 
     // The board: a frame with a screen just proud of it.
@@ -137,6 +142,52 @@ export function createRoomWalls({ body, materials, boards, tools, tracked }) {
       add(new THREE.CylinderGeometry(0.022, 0.022, 0.004, 14).rotateZ(Math.PI / 2), lens, gx - 0.111, ty, 0.04);
       for (const dx of [-0.03, 0.07]) box(0.016, 0.046, 0.05, gx + dx, ty, 0, bezel);
     }
+  }
+
+  // The airlock door in the middle of the back wall, closed. In this group z points into the room.
+  {
+    const wall = new THREE.Group();
+    wall.position.z = 1.42;
+    wall.rotation.y = Math.PI;
+    body.add(wall);
+    const add = (geometry, material, x, y, z) => { const mesh = new THREE.Mesh(geometry, material); mesh.position.set(x, y, z); wall.add(mesh); return mesh; };
+    const box = (w, h, d, x, y, z, material) => add(new THREE.BoxGeometry(w, h, d), material, x, y, z + d / 2);
+    const disc = (radius, depth, x, y, z, material, sides = 40) => add(new THREE.CylinderGeometry(radius, radius, depth, sides).rotateX(Math.PI / 2), material, x, y, z + depth / 2);
+    // An upright plate with cut corners.
+    const outline = (Kind, w, h, cut) => new Kind([[-w, cut - h], [cut - w, -h], [w - cut, -h], [w, cut - h], [w, h - cut], [w - cut, h], [cut - w, h], [-w, h - cut]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const plate = (w, h, cut, depth, y, z, material, hole) => {
+      const shape = outline(THREE.Shape, w / 2, h / 2, cut);
+      if (hole) shape.holes.push(outline(THREE.Path, hole.w / 2, hole.h / 2, hole.cut));
+      const bevel = 0.008;
+      return add(new THREE.ExtrudeGeometry(shape, { depth: depth - bevel, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1 }), material, 0, y, z);
+    };
+    const y = 1.07;
+    plate(0.98, 2.1, 0.16, 0.06, y, 0, frame, { w: 0.82, h: 1.94, cut: 0.12 });
+    plate(0.84, 1.96, 0.12, 0.018, y, 0, cable);
+    plate(0.796, 1.916, 0.112, 0.036, y, 0, panel);
+    // Raised panels above and below the handle.
+    plate(0.62, 0.72, 0.07, 0.012, 1.58, 0.036, shell);
+    plate(0.62, 0.62, 0.07, 0.012, 0.5, 0.036, shell);
+    for (let i = 0; i < 4; i++) box(0.3, 0.008, 0.003, 0, 0.32 + i * 0.022, 0.048, cable);
+    // The porthole.
+    // Its glass is unlit: the lamp by the seat would wash it out. Two streaks stand for a reflection.
+    disc(0.19, 0.014, 0, 1.6, 0.046, bezel);
+    add(new THREE.TorusGeometry(0.145, 0.014, 10, 48), frame, 0, 1.6, 0.06);
+    disc(0.14, 0.003, 0, 1.6, 0.06, new THREE.MeshBasicMaterial({ color: 0x0a101c }));
+    const sheen = new THREE.MeshBasicMaterial({ color: 0x1a2740 });
+    for (const [x, long, wide] of [[-0.035, 0.2, 0.022], [0.005, 0.22, 0.008]]) add(new THREE.PlaneGeometry(wide, long).rotateZ(-0.6), sheen, x, 1.6, 0.0635);
+    for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4; disc(0.006, 0.005, Math.cos(a) * 0.174, 1.6 + Math.sin(a) * 0.174, 0.06, rail, 6); }
+    // Lever handle, hinges, and bolts in the frame.
+    box(0.17, 0.11, 0.01, 0.27, 1.02, 0.036, bezel);
+    disc(0.03, 0.035, 0.32, 1.02, 0.046, rail, 20);
+    add(new THREE.CapsuleGeometry(0.012, 0.15, 6, 12).rotateZ(Math.PI / 2), rail, 0.25, 1.02, 0.084);
+    for (const hinge of [0.4, 1.07, 1.74]) {
+      box(0.09, 0.1, 0.012, -0.375, hinge, 0.036, bezel);
+      add(new THREE.CylinderGeometry(0.014, 0.014, 0.13, 14), rail, -0.41, hinge, 0.062);
+    }
+    for (const x of [-0.45, 0.45]) for (const at of [0.3, 0.8, 1.34, 1.84]) disc(0.007, 0.005, x, at, 0.06, rail, 6);
+    box(0.7, 0.012, 0.06, 0, 0, 0.06, rail);
+    add(labelShape('AIRLOCK', 0.34), ink, 0, 2.2, 0.002);
   }
 
   function header(ctx, title, count) {
