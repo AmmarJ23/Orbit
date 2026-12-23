@@ -1529,7 +1529,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const action = found.object.userData.action;
     if (action.type === 'setting') return { ...action, uv: found.uv };
     const [u, v] = [found.uv.x, 1 - found.uv.y];
-    if (action.type === 'missions' || action.type === 'notes') return walls.hit(action.type, u, v);
+    if (['missions', 'notes', 'chart'].includes(action.type)) return walls.hit(action.type, u, v);
     // Physical keys: soft keys on the bezel strips and the launch panel's knobs and button.
     if (action.type === 'key') {
       if (action.key === 'track') return hit.track(screens[action.slot].session?.taskId);

@@ -1,5 +1,6 @@
 // The control room's side walls: a mission board with the tasks on the right, a notes board on the
-// left, lockers and emergency gear round them, and an airlock door at the back. The boards are screens: control-room.js redraws
+// left, lockers and emergency gear round them, and an airlock door at the back
+// between a space suit and a chart of the system. The boards are screens: control-room.js redraws
 // one only when its key changes, and sends clicks to `hit`.
 import * as THREE from 'three';
 
@@ -11,6 +12,19 @@ const SECTIONS = [
   { state: 'completed', label: 'COMPLETED', colour: '#9fe3bf', most: 3 },
 ];
 const HEAD = 74, ROW = 42, SECTION = 48, FOOT = 50; // Drawing units.
+// The system chart, from above: tasks in progress on their source's orbit, the ones not started on the belt.
+const CHART = { w: 0.62, h: 0.7, tex: [560, 632], x: 280, y: 322, inner: 104, outer: 170, belt: 232 };
+export function chartDots(tasks) {
+  const rings = [
+    { r: CHART.inner, size: 13, colour: '#79bfff', tasks: tasks.filter(task => task.state === 'in-progress' && task.source !== 'ClickUp') },
+    { r: CHART.outer, size: 13, colour: '#a2d3ff', tasks: tasks.filter(task => task.state === 'in-progress' && task.source === 'ClickUp') },
+    { r: CHART.belt, size: 8, colour: '#8095ac', tasks: tasks.filter(task => task.state === 'not-started') },
+  ];
+  return rings.flatMap(({ r, size, colour, tasks }, ring) => tasks.map((task, i) => {
+    const angle = ring * 2.1 - 0.6 + i / tasks.length * Math.PI * 2;
+    return { task, colour, x: CHART.x + Math.cos(angle) * r, y: CHART.y + Math.sin(angle) * r, size: Math.min(size, Math.PI * r / tasks.length * 0.8) };
+  }));
+}
 const CARD = { x: 18, y: 88, w: 176, h: 148, gapX: 12, gapY: 18, columns: 2, rows: 4 };
 
 // Which tasks fit, by section. Rows that a short section does not need go to the longer ones.
@@ -39,7 +53,7 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
   const [W, H] = BOARD.tex;
 
   // Stencilled labels share one sheet, so they merge into one mesh.
-  const LABELS = ['STORAGE 1', 'STORAGE 2', 'STORAGE 3', 'STORAGE 4', 'SUITS', 'TOOLS', 'FIRE', 'OXYGEN', 'AIRLOCK', 'STORAGE 5', 'STORAGE 6'];
+  const LABELS = ['STORAGE 1', 'STORAGE 2', 'STORAGE 3', 'STORAGE 4', 'SUITS', 'TOOLS', 'FIRE', 'OXYGEN', 'AIRLOCK', 'STORAGE 5', 'STORAGE 6', 'SUIT 1', 'PRESSURE', 'GREENHOUSE', 'SPARES'];
   const SHEET_ROWS = 16; // Room for more labels; the sheet is 64 units a row.
   const sheet = Object.assign(document.createElement('canvas'), { width: 512, height: SHEET_ROWS * 64 });
   const g = sheet.getContext('2d');
@@ -58,6 +72,14 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / SHEET_ROWS);
     return geometry;
   };
+
+  const white = new THREE.MeshStandardMaterial({ color: 0x737e93, roughness: 0.85, metalness: 0.05 });
+  const orange = new THREE.MeshStandardMaterial({ color: 0xc4643f, roughness: 0.7, metalness: 0.05 });
+  const leaf = new THREE.MeshStandardMaterial({ color: 0x2c6b3d, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
+  const lit = new THREE.MeshBasicMaterial({ color: 0xf3e3cf });
+  // Glass is unlit: the lamp by the seat would wash it out. Streaks on it stand for a reflection.
+  const dark = new THREE.MeshBasicMaterial({ color: 0x0a101c });
+  const sheen = new THREE.MeshBasicMaterial({ color: 0x1a2740 });
 
   const meshes = {};
   for (const [side, kind] of [[1, 'missions'], [-1, 'notes']]) {
@@ -103,6 +125,48 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     locker(0.6, 0.31, 0.46, 0.42, `STORAGE ${first + 1}`);
     locker(1.15, 0.545, 0.34, 0.89, side > 0 ? 'TOOLS' : 'SUITS');
     locker(1.73, 0.545, 0.48, 0.89, side > 0 ? 'STORAGE 5' : 'STORAGE 6');
+
+    // The bay by the back wall: a greenhouse on the right, shelves with spares on the left.
+    const sx = at(1.73);
+    if (side > 0) {
+      box(0.5, 0.74, 0.01, sx, 1.72, 0, panel);
+      box(0.5, 0.11, 0.17, sx, 1.4, 0.01, frame);
+      box(0.46, 0.012, 0.13, sx, 1.456, 0.03, cable);
+      box(0.5, 0.05, 0.17, sx, 2.065, 0.01, frame);
+      box(0.42, 0.006, 0.05, sx, 2.038, 0.07, lit);
+      for (const dx of [-0.24, 0.24]) box(0.014, 0.6, 0.014, sx + dx, 1.75, 0.16, rail);
+      // Each plant is a ring of leaves that lean out, with a few upright ones in the middle.
+      [[-0.17, 1], [-0.055, 0.72], [0.06, 1.12], [0.175, 0.85]].forEach(([dx, size], plant) => {
+        for (let i = 0; i < 9; i++) {
+          const inner = i > 5, length = (inner ? 0.2 : 0.15) * size;
+          const shape = new THREE.SphereGeometry(1, 7, 5).scale(0.024 * size, length / 2, 0.005).translate(0, length / 2, 0);
+          shape.rotateX(inner ? 0.18 : 0.75).rotateY(i * 2.4 + plant);
+          add(shape, leaf, sx + dx, 1.46, 0.095);
+        }
+      });
+      label('GREENHOUSE', sx, 1.4, 0.181, 0.26);
+    } else {
+      box(0.5, 0.92, 0.01, sx, 1.68, 0, panel);
+      for (const shelf of [1.26, 1.68]) {
+        box(0.5, 0.018, 0.18, sx, shelf, 0.01, frame);
+        box(0.5, 0.012, 0.012, sx, shelf + 0.075, 0.178, rail);
+        for (const dx of [-0.244, 0.244]) box(0.012, 0.09, 0.012, sx + dx, shelf + 0.04, 0.178, rail);
+      }
+      const spare = (dx, shelf, w, h, material) => {
+        box(w, h, 0.13, sx + dx, shelf + 0.009 + h / 2, 0.025, material);
+        box(w + 0.004, 0.008, 0.134, sx + dx, shelf + h * 0.72, 0.024, cable);
+        for (const lx of [-0.28, 0.28]) box(0.018, 0.026, 0.006, sx + dx + lx * w, shelf + h * 0.72, 0.156, rail);
+      };
+      spare(-0.13, 1.26, 0.2, 0.2, bezel); spare(0.1, 1.26, 0.2, 0.15, shell);
+      spare(0.1, 1.42, 0.17, 0.11, white);
+      spare(-0.1, 1.68, 0.27, 0.17, shell);
+      for (const dx of [0.1, 0.19]) {
+        add(new THREE.CylinderGeometry(0.038, 0.038, 0.2, 16), white, sx + dx, 1.79, 0.09);
+        add(new THREE.CylinderGeometry(0.039, 0.039, 0.025, 16), orange, sx + dx, 1.84, 0.09);
+        add(new THREE.CylinderGeometry(0.016, 0.022, 0.03, 12), rail, sx + dx, 1.905, 0.09);
+      }
+      label('SPARES', sx, 2.08, 0.011, 0.26);
+    }
 
     // A short handrail in the back bay.
     const gx = at(1.15);
@@ -171,11 +235,9 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     plate(0.62, 0.62, 0.07, 0.012, 0.5, 0.036, shell);
     for (let i = 0; i < 4; i++) box(0.3, 0.008, 0.003, 0, 0.32 + i * 0.022, 0.048, cable);
     // The porthole.
-    // Its glass is unlit: the lamp by the seat would wash it out. Two streaks stand for a reflection.
     disc(0.19, 0.014, 0, 1.6, 0.046, bezel);
     add(new THREE.TorusGeometry(0.145, 0.014, 10, 48), frame, 0, 1.6, 0.06);
-    disc(0.14, 0.003, 0, 1.6, 0.06, new THREE.MeshBasicMaterial({ color: 0x0a101c }));
-    const sheen = new THREE.MeshBasicMaterial({ color: 0x1a2740 });
+    disc(0.14, 0.003, 0, 1.6, 0.06, dark);
     for (const [x, long, wide] of [[-0.035, 0.2, 0.022], [0.005, 0.22, 0.008]]) add(new THREE.PlaneGeometry(wide, long).rotateZ(-0.6), sheen, x, 1.6, 0.0635);
     for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4; disc(0.006, 0.005, Math.cos(a) * 0.174, 1.6 + Math.sin(a) * 0.174, 0.06, rail, 6); }
     // Lever handle, hinges, and bolts in the frame.
@@ -189,8 +251,85 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     for (const x of [-0.45, 0.45]) for (const at of [0.3, 0.8, 1.34, 1.84]) disc(0.007, 0.005, x, at, 0.06, rail, 6);
     box(0.7, 0.012, 0.06, 0, 0, 0.06, rail);
     add(labelShape('AIRLOCK', 0.34), ink, 0, 2.2, 0.002);
+
+    // Left of the door: a space suit on its rack.
+    {
+      const x = -0.99, front = 0.17;
+      const at = (dx, y, dz = 0) => new THREE.Vector3(x + dx, y, front + dz);
+      const limb = (from, to, radius, material) => {
+        const way = to.clone().sub(from), shape = new THREE.CapsuleGeometry(radius, way.length(), 6, 16);
+        const mesh = add(shape, material, 0, 0, 0);
+        mesh.position.copy(from).add(to).multiplyScalar(0.5);
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize());
+      };
+      const cuff = (from, to, radius, material, share) => {
+        const way = to.clone().sub(from), mesh = add(new THREE.CylinderGeometry(radius, radius, 0.03, 20), material, 0, 0, 0);
+        mesh.position.copy(from).addScaledVector(way, share);
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize());
+      };
+      plate(0.68, 1.98, 0.1, 0.014, 1.08, 0, panel).position.x = x;
+      box(0.05, 1.5, 0.03, x, 0.95, 0.014, bezel);
+      box(0.36, 0.52, 0.09, x, 1.32, 0.04, bezel); // Life support, on the back.
+      const round = (radius, sx, sy, sz, y, z, material) => add(new THREE.SphereGeometry(radius, 24, 16).scale(sx, sy, sz), material, x, y, z);
+      round(0.2, 1, 1.2, 0.68, 1.32, front, white);
+      round(0.17, 1, 0.85, 0.75, 1.04, front, white);
+      add(new THREE.CylinderGeometry(0.168, 0.168, 0.035, 28).scale(1, 1, 0.76), bezel, x, 1.12, front);
+      add(new THREE.CylinderGeometry(0.115, 0.125, 0.035, 28), rail, x, 1.565, front);
+      round(0.15, 1, 1, 1, 1.69, front, white);
+      // The visor is a cap of a slightly larger sphere, with a rim along its edge.
+      const visor = (radius, edge, ...part) => new THREE.SphereGeometry(radius, 40, 16, ...part, edge).rotateX(Math.PI / 2 + 0.08);
+      add(visor(0.154, 0.92, 0, Math.PI * 2, 0), dark, x, 1.69, front);
+      add(visor(0.1555, 0.16, 3.6, 1.1, 0.56), sheen, x, 1.69, front);
+      add(new THREE.TorusGeometry(Math.sin(0.92) * 0.154, 0.009, 10, 48).translate(0, 0, Math.cos(0.92) * 0.154).rotateX(0.08), bezel, x, 1.69, front);
+      box(0.17, 0.12, 0.045, x, 1.33, front + 0.115, bezel);
+      for (const dx of [-0.05, 0, 0.05]) disc(0.013, 0.012, x + dx, 1.35, front + 0.16, dx ? rail : orange, 14);
+      box(0.11, 0.012, 0.004, x, 1.305, front + 0.16, cable);
+      for (const side of [-1, 1]) {
+        const shoulder = at(side * 0.185, 1.44), elbow = at(side * 0.255, 1.19, 0.015), wrist = at(side * 0.245, 0.97, 0.05);
+        limb(shoulder, elbow, 0.066, white); limb(elbow, wrist, 0.056, white);
+        cuff(shoulder, elbow, 0.07, orange, 0.42); cuff(elbow, wrist, 0.062, rail, 0.95);
+        limb(at(side * 0.245, 0.92, 0.055), at(side * 0.24, 0.87, 0.06), 0.045, bezel);
+        const hip = at(side * 0.09, 0.92), knee = at(side * 0.1, 0.6, 0.015), ankle = at(side * 0.1, 0.3);
+        limb(hip, knee, 0.086, white); limb(knee, ankle, 0.074, white);
+        cuff(hip, knee, 0.09, orange, 0.45); cuff(knee, ankle, 0.082, rail, 0.93);
+        limb(at(side * 0.1, 0.2, -0.02), at(side * 0.1, 0.19, 0.07), 0.062, bezel);
+        box(0.13, 0.03, 0.24, x + side * 0.1, 0.13, front - 0.1, cable);
+        // Rack arms under the shoulders.
+        box(0.03, 0.03, 0.13, x + side * 0.13, 1.52, 0.014, rail);
+      }
+      box(0.5, 0.03, 0.3, x, 0.1, 0.01, frame);
+      add(labelShape('SUIT 1', 0.26), ink, x, 1.98, 0.016);
+    }
+
+    // Right of the door: the chart, with the airlock's pressure panel and an air vent below.
+    {
+      const x = 0.99, y = 1.68;
+      box(CHART.w + 0.05, CHART.h + 0.05, 0.022, x, y, 0, frame);
+      box(CHART.w + 0.014, CHART.h + 0.014, 0.004, x, y, 0.022, cable);
+      for (const dx of [-1, 1]) for (const dy of [-1, 1]) disc(0.006, 0.005, x + dx * (CHART.w / 2 + 0.016), y + dy * (CHART.h / 2 + 0.016), 0.022, rail, 6);
+      const surface = screenCanvas(CHART.tex);
+      const glass = add(new THREE.PlaneGeometry(CHART.w, CHART.h), new THREE.MeshBasicMaterial({ map: surface.texture, toneMapped: false }), x, y, 0.028);
+      glass.userData.action = { type: 'chart' };
+      meshes.chart = { glass, surface };
+
+      box(0.56, 0.26, 0.03, x, 0.84, 0, panel);
+      add(labelShape('PRESSURE', 0.2), ink, x + 0.1, 0.915, 0.031);
+      disc(0.085, 0.014, x - 0.16, 0.84, 0.03, bezel);
+      disc(0.072, 0.002, x - 0.16, 0.84, 0.044, dark);
+      for (let i = 0; i < 9; i++) { const a = -0.7 + i * 0.57; add(new THREE.PlaneGeometry(0.004, 0.014).translate(0, 0.06, 0).rotateZ(Math.PI / 2 - a), i > 6 ? orange : white, x - 0.16, 0.84, 0.0465); }
+      add(new THREE.PlaneGeometry(0.005, 0.055).translate(0, 0.024, 0).rotateZ(-0.35), lit, x - 0.16, 0.84, 0.047);
+      disc(0.01, 0.006, x - 0.16, 0.84, 0.046, rail, 16);
+      for (const dx of [0.02, 0.1, 0.18]) { disc(0.024, 0.01, x + dx, 0.815, 0.03, bezel, 20); disc(0.016, 0.016, x + dx, 0.815, 0.03, dx > 0.15 ? red : rail, 20); }
+      box(0.56, 0.42, 0.02, x, 0.42, 0, frame);
+      box(0.5, 0.36, 0.004, x, 0.42, 0.02, cable);
+      for (let i = 0; i < 9; i++) { const mesh = box(0.5, 0.026, 0.006, x, 0.26 + i * 0.04, 0.026, panel); mesh.rotation.x = 0.5; }
+    }
   }
 
+  const taskAction = task => {
+    const { label } = SECTIONS.find(section => section.state === task.state);
+    return { type: 'task', taskId: task.id, tag: { name: task.title, value: label[0] + label.slice(1).toLowerCase(), hint: 'Click to open' } };
+  };
   function header(ctx, title, count) {
     ctx.fillStyle = '#121a26'; ctx.fillRect(0, 0, W, H);
     ctx.font = `bold 28px ${FONT}`; ctx.fillStyle = INK.text; ctx.fillText(title, 20, 46);
@@ -221,6 +360,29 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     if (!tasks.length) { ctx.font = `23px ${FONT}`; ctx.fillStyle = INK.dim; ctx.fillText('No tasks yet', 20, 120); }
     footer(ctx, hidden ? `+${hidden} more in Tasks` : 'Open Tasks');
     scanlines(ctx, W, H);
+    surface.texture.needsUpdate = true;
+  }
+
+  function drawChart() {
+    const { surface } = meshes.chart, { ctx } = surface, [w, h] = CHART.tex;
+    sharpen(surface, w, h);
+    const tasks = boards.tasks(), here = tracked(), dots = chartDots(tasks);
+    ctx.fillStyle = '#0f1622'; ctx.fillRect(0, 0, w, h);
+    ctx.font = `bold 26px ${FONT}`; ctx.fillStyle = INK.text; ctx.fillText('SYSTEM CHART', 22, 44);
+    ctx.lineWidth = 2; ctx.strokeStyle = INK.rule;
+    for (const radius of [CHART.inner, CHART.outer]) { ctx.beginPath(); ctx.arc(CHART.x, CHART.y, radius, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.setLineDash([3, 9]); ctx.beginPath(); ctx.arc(CHART.x, CHART.y, CHART.belt, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#24467c'; ctx.beginPath(); ctx.arc(CHART.x, CHART.y, 42, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#b6d4ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(CHART.x, CHART.y, 52, 0, Math.PI * 2); ctx.stroke();
+    for (const { task, colour, x, y, size } of dots) {
+      ctx.fillStyle = colour; ctx.beginPath(); ctx.arc(x, y, size, 0, Math.PI * 2); ctx.fill();
+      if (task.id === here) { ctx.strokeStyle = '#ffb898'; ctx.beginPath(); ctx.arc(x, y, size + 8, 0, Math.PI * 2); ctx.stroke(); }
+    }
+    ctx.font = `19px ${FONT}`;
+    const current = tasks.find(task => task.id === here);
+    ctx.fillStyle = current ? '#ffb898' : INK.faint;
+    ctx.fillText(clip(ctx, current ? `Tracking ${current.title}` : `${dots.length} planets`, w - 44), 22, h - 22);
+    scanlines(ctx, w, h);
     surface.texture.needsUpdate = true;
   }
 
@@ -268,18 +430,24 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
   }
 
   return {
-    glass: [meshes.missions.glass, meshes.notes.glass],
+    glass: [meshes.missions.glass, meshes.notes.glass, meshes.chart.glass],
     displays: [
       { mesh: meshes.missions.glass, key: () => JSON.stringify([boards.tasks(), tracked()]), draw: drawMissions },
+      { mesh: meshes.chart.glass, key: () => JSON.stringify([boards.tasks(), tracked()]), draw: drawChart },
       { mesh: meshes.notes.glass, key: () => JSON.stringify([boards.notes().length, shown()]), draw: drawNotes },
     ],
     // What a click on a board does. `u` and `v` run from its top left corner.
     hit(kind, u, v) {
+      if (kind === 'chart') {
+        const x = u * CHART.tex[0], y = v * CHART.tex[1];
+        const near = chartDots(boards.tasks()).map(dot => ({ dot, away: Math.hypot(dot.x - x, dot.y - y) })).sort((a, b) => a.away - b.away)[0];
+        return near && near.away < near.dot.size + 10 ? taskAction(near.dot.task) : null;
+      }
       const x = u * W, y = v * H;
       if (y < HEAD - 8 || y > H - FOOT) return { type: 'view', name: kind === 'missions' ? 'tasks' : 'notes' };
       if (kind === 'missions') {
         const row = missionRows(boards.tasks()).rows.find(item => item.type === 'task' && y >= item.y && y < item.y + item.h);
-        return row ? { type: 'task', taskId: row.task.id, tag: { name: row.task.title, value: row.group.label[0] + row.group.label.slice(1).toLowerCase(), hint: 'Click to open' } } : null;
+        return row ? taskAction(row.task) : null;
       }
       const note = shown().find((item, i) => { const [cx, cy] = place(i); return x >= cx && x < cx + CARD.w && y >= cy - 6 && y < cy + CARD.h; });
       return note ? { type: 'note', id: note.id, tag: { name: note.title, value: note.pinned ? 'Pinned note' : 'Note', hint: 'Click to open' } } : null;

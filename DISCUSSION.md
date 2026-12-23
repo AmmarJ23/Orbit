@@ -337,7 +337,9 @@ Corrected on 2026-12-04: the control room is a first-person room, not a list pan
   - The header and the footer of a board open **Tasks** or **Notes** over the room. The footer says how many items do not fit.
   - Changed on 2026-12-23: these views first left the room, which broke the flow. Now they lie over it. Press Esc, click beside the view, or select **Agents** to go back to your seat. Select a task's title in the view to leave the room and fly to its planet.
   - Back wall: a closed airlock door with a porthole, added on 2026-12-23 when the view became free to turn all the way round. The wall then moved back 70 cm, with one more bay with a tall locker on each side and a longer skylight. `BACK` in `control-room.js` sets where it stands.
-  - The door, lockers, a fire extinguisher, an oxygen box, a torch, and two short handrails are decoration.
+  - System chart, right of the door: the system from above. Tasks in progress are on their source's orbit, and tasks not started are on the belt. The task on the planet screen has a ring. Select a planet to open **Tasks** over the room at that task.
+  - A space suit stands left of the door. A pressure panel and an air vent are below the chart. The rear bays have a greenhouse (right) and shelves with spares (left).
+  - The suit, the greenhouse, the shelves, the pressure panel, the door, lockers, a fire extinguisher, an oxygen box, a torch, and two short handrails are decoration.
 - **Settings panels**, added on 2026-12-22: the controls on the overhead panel, the pedestal, and the side consoles are the settings. Before this, they were decoration. `desktop/src/room-settings.js` says which setting is where, and `desktop/src/room-controls.js` builds the hardware.
   - Overhead: **SKY**, **CARDS**, **DISPLAY**, **PROBES**, **ROOM**, and **AGENTS**. The **ASK** and **FAIL** lamps show the real sessions.
   - Pedestal: **LAUNCH** has the defaults for new sessions. **LEVERS** has the orbit speed and the craft for each planet.

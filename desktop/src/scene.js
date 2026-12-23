@@ -457,7 +457,7 @@ const controlRoom = createControlRoom({
   // The boards on the side walls.
   boards: {
     // A hidden task has no planet to fly to.
-    tasks: () => latestTasks.filter(task => !task.hidden).map(({ id, title, state }) => ({ id, title, state })),
+    tasks: () => latestTasks.filter(task => !task.hidden).map(({ id, title, state, source }) => ({ id, title, state, source })),
     notes: () => latestNotes.map(note => ({ id: note.id, title: noteTitle(note), body: note.body.replace(/^\s*[-+]\s+/gm, '').replace(/[#*`>[\]]/g, '').slice(0, 160), colour: noteColor(note, notesPreferences.colors), pinned: note.pinned, edited: note.edited })),
   },
   onTask: id => { openOverRoom('tasks'); tasksView.reveal(id); },
