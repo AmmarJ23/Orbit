@@ -1,0 +1,203 @@
+// The space suit on its rack. It takes its shape from two films: the cloth, the hard chest yoke, the wide
+// neck ring and the chest module from Interstellar, and the slim fit, the orange panels, the helmet lamps,
+// the sun visor and the wrist computer from The Martian.
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+const FRONT = Math.PI / 2; // Angles run round a part: 0 is the suit's right (-x), a quarter turn is its front.
+const V = (x, y, z = 0) => new THREE.Vector3(x, y, z);
+
+// A soft part: a smooth path from top to bottom with an oval round it. Each ring is [x, y, z, half width, half depth].
+// Returns the surface as a function of the angle, the place along the path (0 to 1), and the height above the cloth.
+// `plain` is the same surface without folds, for hard parts.
+function soft(rings, folds = () => 0, square = 1) {
+  const path = new THREE.CatmullRomCurve3(rings.map(([x, y, z]) => V(x, y, z)));
+  const sizes = new THREE.CatmullRomCurve3(rings.map(([, , , wide, deep]) => V(wide, deep)));
+  const bend = value => Math.sign(value) * Math.abs(value) ** square;
+  const at = (angle, t, off, fold) => {
+    const along = path.getTangent(t), front = V(0, 0, 1).addScaledVector(along, -along.z).normalize(), side = along.clone().cross(front);
+    const size = sizes.getPoint(t), out = off + fold;
+    return path.getPoint(t).addScaledVector(side, bend(Math.cos(angle)) * (size.x + out)).addScaledVector(front, bend(Math.sin(angle)) * (size.y + out));
+  };
+  const surface = (angle, t, off = 0) => at(angle, t, off, folds(t, angle));
+  surface.plain = (angle, t, off = 0) => at(angle, t, off, 0);
+  return surface;
+}
+
+// A piece of a surface. With `off` it is a panel that stands on the surface and has its own edge.
+function skin(surface, { from = -FRONT, to = FRONT * 3, top = 0, bottom = 1, off = 0, across = 22, down = 40 }) {
+  const edge = off ? [[0, -0.002], [0, off * 0.65], [0.025, off]] : [[0, 0]];
+  const steps = count => [...edge, ...Array.from({ length: count - 1 }, (_, i) => [(i + 1) / count, off]).filter(([at]) => !off || (at > 0.03 && at < 0.97)), ...edge.map(([at, height]) => [1 - at, height]).reverse()];
+  const columns = steps(across), rows = steps(down), points = [], index = [];
+  const limit = (value, angle) => typeof value === 'function' ? value(angle) : value;
+  for (const [u, high] of columns) {
+    const angle = from + (to - from) * u, a = limit(top, angle), b = limit(bottom, angle);
+    for (const [v, height] of rows) points.push(...surface(angle, a + (b - a) * v, Math.min(high, height)).toArray());
+  }
+  for (let i = 0; i < columns.length - 1; i++) for (let j = 0; j < rows.length - 1; j++) {
+    const p = i * rows.length + j, next = p + rows.length;
+    index.push(p, p + 1, next, next, p + 1, next + 1);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(points.length / 3 * 2), 2));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+// `place` adds a geometry in the suit's own space: x from its middle, y from the floor, z from its middle.
+export function buildSuit(place, { rail, bezel, cable, orange, dark, sheen, lit, amber, ink, print }) {
+  const cloth = new THREE.MeshStandardMaterial({ color: 0x74767a, roughness: 0.95, metalness: 0 });
+  const hard = new THREE.MeshStandardMaterial({ color: 0x8a8c90, roughness: 0.55, metalness: 0.05 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.85, metalness: 0 });
+  const gold = new THREE.MeshBasicMaterial({ color: 0x5e3f17 });
+  const glint = new THREE.MeshBasicMaterial({ color: 0x8f6a35 });
+
+  const block = (w, h, d, x, y, z, material, radius = 0.006) => place(new RoundedBoxGeometry(w, h, d, 2, radius).translate(x, y, z), material);
+  const between = (from, to, make, material) => {
+    const way = to.clone().sub(from), middle = from.clone().add(to).multiplyScalar(0.5);
+    place(make(way.length()).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), way.normalize())).translate(...middle.toArray()), material);
+  };
+  const hose = (radius, material, ...points) => place(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(point => V(...point))), points.length * 10, radius, 10), material);
+  // A flat part that sits on a surface and faces the way the surface does.
+  const mount = (surface, angle, t, off, geometry, material) => {
+    const e = 0.004, at = surface(angle, t, off);
+    const down = surface(angle, t + e, off).sub(surface(angle, t - e, off)), out = down.clone().cross(surface(angle + e, t, off).sub(surface(angle - e, t, off))).normalize();
+    const up = down.negate().normalize(), right = up.clone().cross(out);
+    place(geometry.applyMatrix4(new THREE.Matrix4().makeBasis(right, up, out).setPosition(at)), material);
+  };
+  const pad = (w, h, d, radius = 0.005) => new RoundedBoxGeometry(w, h, d, 2, radius);
+  const ribs = (t, from, to, count, height) => t < from || t > to ? 0 : Math.sin((t - from) / (to - from) * Math.PI) ** 0.5 * height * Math.cos((t - from) / (to - from) * count * Math.PI * 2);
+
+  // The body, from the neck to the hips.
+  const torso = soft([
+    [0, 1.545, 0, 0.09, 0.088], [0, 1.5, 0, 0.118, 0.096], [0, 1.45, 0, 0.158, 0.106], [0, 1.38, 0, 0.176, 0.116], [0, 1.29, 0, 0.17, 0.115],
+    [0, 1.2, 0, 0.156, 0.107], [0, 1.11, 0, 0.146, 0.1], [0, 1.03, 0, 0.152, 0.104], [0, 0.95, 0, 0.148, 0.1], [0, 0.885, 0, 0.11, 0.084], [0, 0.85, 0, 0.05, 0.05],
+  ], (t, a) => 0.0022 * Math.sin(t * 46 + Math.sin(a * 2) * 2) * THREE.MathUtils.smoothstep(t, 0.4, 0.5) * (1 - THREE.MathUtils.smoothstep(t, 0.6, 0.7)), 0.86);
+  const level = y => { let low = 0, high = 1; for (let i = 0; i < 24; i++) { const middle = (low + high) / 2; if (torso(FRONT, middle).y > y) low = middle; else high = middle; } return low; };
+  place(skin(torso, { across: 34, down: 44 }), cloth);
+
+  // The chest yoke: one hard shell with a step in its lower edge.
+  const away = a => Math.abs(a - FRONT);
+  const step = (value, from, to) => THREE.MathUtils.smoothstep(value, from, to);
+  const yokeEdge = a => level(1.325 + 0.045 * step(away(a), 0.32, 0.52) + 0.03 * step(away(a), 0.85, 1.1));
+  place(skin(torso, { from: FRONT - 1.12, to: FRONT + 1.12, top: level(1.512), bottom: yokeEdge, off: 0.013, across: 44, down: 16 }), hard);
+  place(skin(torso, { from: FRONT - 0.36, to: FRONT + 0.36, top: level(1.318), bottom: level(1.165), off: 0.007, across: 16, down: 10 }), hard);
+  for (const s of [-1, 1]) {
+    const span = (near, far) => s < 0 ? { from: FRONT - far, to: FRONT - near } : { from: FRONT + near, to: FRONT + far };
+    // Straps over the shoulders, with a buckle on each.
+    place(skin(torso, { ...span(0.7, 0.98), top: level(1.524), bottom: level(1.405), off: 0.018, across: 8, down: 12 }), orange);
+    mount(torso, FRONT + s * 0.84, level(1.432), 0.021, pad(0.044, 0.018, 0.008, 0.003), rail);
+    // Orange panels down the sides of the body.
+    place(skin(torso, { ...span(0.52, 0.78), top: a => level(1.345 + 0.01 * step(away(a), 0.5, 0.8)), bottom: level(1.115), off: 0.004, across: 8, down: 18 }), orange);
+    // Hoses from the chest to the pack on the back.
+    hose(0.0085, rubber, [s * 0.052, 1.225, 0.128], [s * 0.088, 1.205, 0.142], [s * 0.135, 1.185, 0.122], [s * 0.172, 1.2, 0.05], [s * 0.15, 1.23, -0.06]);
+    between(V(s * 0.04, 1.23, 0.124), V(s * 0.064, 1.219, 0.133), long => new THREE.CylinderGeometry(0.0125, 0.0125, long, 14), rail);
+  }
+  // The chest module: valves, a gauge and a switch.
+  const module = (dx, dy, off, geometry, material) => mount(torso.plain, FRONT, level(1.236), off, geometry.translate(dx, dy, 0), material);
+  const button = (radius, deep) => new THREE.CylinderGeometry(radius, radius, deep, 18).rotateX(FRONT);
+  module(0, 0, 0.014, pad(0.082, 0.098, 0.022), rail);
+  module(0, 0, 0.0255, pad(0.066, 0.082, 0.006, 0.002), cable);
+  module(0.015, 0.02, 0.031, button(0.0125, 0.01), rail);
+  module(0.015, 0.02, 0.0368, button(0.0095, 0.003), dark);
+  module(-0.017, 0.02, 0.031, button(0.009, 0.012), orange);
+  for (const [dx, colour] of [[-0.018, amber], [0, rail], [0.018, rail]]) module(dx, -0.02, 0.03, pad(0.011, 0.02, 0.008, 0.002), colour);
+  // A mission patch and a name tag on the yoke.
+  mount(torso, FRONT + 0.33, level(1.425), 0.0145, print('patch', new THREE.CircleGeometry(0.023, 36)), ink);
+  mount(torso, FRONT - 0.34, level(1.42), 0.0145, print('name', new THREE.PlaneGeometry(0.056, 0.0168)), ink);
+  // The belt: a wide band, two buckles, and a pouch on the hip.
+  place(skin(torso, { top: level(1.1), bottom: level(1.03), off: 0.009, across: 44, down: 6 }), hard);
+  place(skin(torso, { top: level(1.076), bottom: level(1.054), off: 0.0125, across: 44, down: 4 }), rubber);
+  for (const s of [-1, 1]) mount(torso, FRONT + s * 0.42, level(1.065), 0.0145, pad(0.034, 0.04, 0.01, 0.003), rail);
+  mount(torso, FRONT + 1.12, level(1.03), 0.018, pad(0.07, 0.085, 0.034, 0.01), cloth);
+  mount(torso, FRONT + 1.12, level(1.055), 0.0375, pad(0.07, 0.03, 0.005, 0.002), bezel);
+
+  // The pack on the back.
+  block(0.31, 0.46, 0.075, 0, 1.29, -0.135, hard, 0.02);
+  block(0.2, 0.05, 0.06, 0, 1.54, -0.13, bezel, 0.01);
+
+  // The neck ring, and the helmet that locks into it.
+  const ring = (radius, height, y, material) => place(new THREE.CylinderGeometry(radius, radius, height, 48).scale(1, 1, 1.05).translate(0, y, 0), material);
+  ring(0.119, 0.016, 1.528, bezel); ring(0.1235, 0.013, 1.5435, rail); ring(0.116, 0.012, 1.5555, bezel);
+  for (const angle of [0.35, Math.PI - 0.35]) block(0.024, 0.026, 0.014, Math.cos(angle) * 0.123, 1.541, Math.sin(angle) * 0.13, rail, 0.003);
+  const helmet = (angle, t, off = 0) => {
+    const dome = t < 0.55, q = dome ? t / 0.55 * FRONT : (t - 0.55) / 0.45, size = dome ? Math.sin(q) : 1 - 0.19 * q * q;
+    return V(-Math.cos(angle) * (0.13 * size + off * (dome ? size : 1)), 1.675 + (dome ? Math.cos(q) * (0.142 + off) : -0.122 * q), Math.sin(angle) * (0.14 * size + off * (dome ? size : 1)));
+  };
+  place(skin(helmet, { across: 44, down: 36 }), hard);
+  // An opening with round corners: the rim, the glass, and a sun visor pulled halfway down.
+  const opening = (half, top, bottom, off, material, cut = 1) => {
+    const curve = a => (1 - Math.min(1, Math.abs((a - FRONT) / half)) ** 3.4) ** (1 / 3.4), middle = (top + bottom) / 2;
+    place(skin(helmet, { from: FRONT - half, to: FRONT + half, top: a => middle + (top - middle) * curve(a), bottom: a => middle + (bottom - middle) * curve(a) * cut, off, across: 36, down: 12 }), material);
+  };
+  opening(1.2, 0.27, 0.9, 0.006, bezel); opening(1.11, 0.305, 0.865, 0.0085, dark); opening(1.09, 0.315, 0.855, 0.0115, gold, -0.35);
+  place(skin(helmet, { from: FRONT + 0.36, to: FRONT + 0.62, top: a => 0.4 + (a - FRONT - 0.36) * 0.06, bottom: a => 0.422 + (a - FRONT - 0.36) * 0.06, off: 0.013, across: 6, down: 4 }), glint);
+  place(skin(helmet, { from: FRONT - 0.62, to: FRONT - 0.5, top: a => 0.57 + (a - FRONT + 0.56) * 0.2, bottom: 0.78, off: 0.0105, across: 5, down: 10 }), sheen);
+  // The orange line over the crown, the pivots, and the lamps.
+  for (const s of [-1, 1]) {
+    place(skin(helmet, { from: FRONT + s * 0.06 - 0.05, to: FRONT + s * 0.06 + 0.05, top: 0.02, bottom: 0.255, off: 0.0025, across: 4, down: 14 }), orange);
+    between(V(s * 0.122, 1.685, 0.012), V(s * 0.146, 1.685, 0.012), long => new THREE.CylinderGeometry(0.03, 0.034, long, 28), bezel);
+    between(V(s * 0.14, 1.685, 0.012), V(s * 0.15, 1.685, 0.012), long => new THREE.CylinderGeometry(0.015, 0.015, long, 20), rail);
+    block(0.02, 0.05, 0.03, s * 0.139, 1.725, 0.012, rubber);
+    block(0.03, 0.042, 0.066, s * 0.15, 1.757, 0.024, rubber, 0.007);
+    for (const y of [1.7475, 1.7665]) { place(new THREE.CylinderGeometry(0.0085, 0.0085, 0.006, 18).rotateX(FRONT).translate(s * 0.15, y, 0.0575), rail); place(new THREE.CylinderGeometry(0.0065, 0.0065, 0.003, 18).rotateX(FRONT).translate(s * 0.15, y, 0.061), lit); }
+  }
+
+  for (const s of [-1, 1]) {
+    const outer = s < 0 ? 0 : Math.PI, facing = (centre, half) => ({ from: centre - half, to: centre + half });
+    // The arm hangs with a slight bend. The cloth has ribs at the elbow, so that it can fold.
+    const arm = soft([
+      [s * 0.12, 1.452, 0, 0.052, 0.056], [s * 0.168, 1.44, 0, 0.061, 0.064], [s * 0.206, 1.395, 0, 0.061, 0.064], [s * 0.226, 1.32, 0, 0.055, 0.059], [s * 0.237, 1.24, 0.002, 0.05, 0.054],
+      [s * 0.243, 1.165, 0.008, 0.047, 0.05], [s * 0.246, 1.09, 0.022, 0.047, 0.05], [s * 0.246, 1.02, 0.042, 0.042, 0.045], [s * 0.244, 0.955, 0.062, 0.035, 0.038],
+    ], (t, a) => ribs(t, 0.5, 0.72, 6, 0.0032) + 0.0016 * Math.sin(t * 60 + Math.sin(a + s) * 2.4));
+    place(skin(arm, { across: 24, down: 76 }), cloth);
+    place(skin(arm, { top: 0.13, bottom: 0.17, off: 0.005, across: 28, down: 3 }), rubber);
+    place(skin(arm, { ...facing(outer, 1.15), top: 0.19, bottom: a => 0.37 - 0.05 * (Math.abs(a - outer) / 1.15) ** 2, off: 0.009, across: 14, down: 12 }), hard);
+    place(skin(arm, { top: 0.425, bottom: 0.46, off: 0.004, across: 28, down: 3 }), orange);
+    place(skin(arm.plain, { ...facing(outer - s * 0.5, 0.75), top: 0.565, bottom: 0.665, off: 0.011, across: 12, down: 8 }), hard);
+    place(skin(arm, { top: 0.925, bottom: 0.965, off: 0.008, across: 30, down: 3 }), rail);
+    place(skin(arm, { top: 0.965, bottom: 0.995, off: 0.005, across: 30, down: 3 }), orange);
+    if (s > 0) {
+      // The wrist computer.
+      place(skin(arm, { top: 0.79, bottom: 0.84, off: 0.004, across: 24, down: 3 }), rubber);
+      mount(arm, FRONT + 0.75, 0.815, 0.011, pad(0.05, 0.066, 0.018), rubber);
+      mount(arm, FRONT + 0.75, 0.815, 0.0205, pad(0.038, 0.05, 0.003, 0.001), dark);
+      for (const [dt, wide] of [[-0.018, 0.026], [-0.004, 0.018], [0.01, 0.022]]) mount(arm, FRONT + 0.75, 0.815 + dt, 0.0225, new THREE.PlaneGeometry(wide, 0.0035), amber);
+    } else mount(arm, FRONT - 0.7, 0.81, 0.008, pad(0.044, 0.07, 0.014), cloth);
+
+    // The glove: a palm, four fingers a little curled, and a thumb to the front.
+    const wrist = V(s * 0.244, 0.952, 0.063), hand = (x, y, z) => V(x, y, z).applyAxisAngle(V(1, 0, 0), -0.22).add(wrist);
+    const finger = (radius, ...points) => points.slice(1).forEach((point, i) => between(hand(...points[i]), hand(...point), long => new THREE.CapsuleGeometry(radius - i * 0.0008, long, 4, 10), rubber));
+    place(new THREE.SphereGeometry(1, 20, 14).scale(0.0335, 0.03, 0.0365).translate(wrist.x, 0.958, 0.0615), rubber);
+    place(new RoundedBoxGeometry(0.037, 0.086, 0.076, 3, 0.014).translate(0, -0.042, 0).rotateX(-0.22).translate(...wrist.toArray()), rubber);
+    place(new RoundedBoxGeometry(0.008, 0.046, 0.054, 2, 0.003).translate(s * 0.0185, -0.044, 0).rotateX(-0.22).translate(...wrist.toArray()), bezel);
+    [[-0.029, 0.8], [-0.0097, 0.95], [0.0097, 1], [0.029, 0.92]].forEach(([z, long]) => finger(0.0098, [0, -0.076, z], [-s * 0.003, -0.076 - 0.036 * long, z], [-s * 0.014, -0.076 - 0.063 * long, z], [-s * 0.03, -0.076 - 0.08 * long, z]));
+    finger(0.0112, [0, -0.026, 0.032], [-s * 0.007, -0.056, 0.05], [-s * 0.014, -0.088, 0.052]);
+
+    // The leg, with ribs above and below the knee pad.
+    const leg = soft([
+      [s * 0.066, 0.975, 0, 0.078, 0.092], [s * 0.081, 0.885, 0, 0.087, 0.099], [s * 0.092, 0.79, 0.002, 0.076, 0.088], [s * 0.097, 0.7, 0.006, 0.068, 0.077], [s * 0.1, 0.61, 0.01, 0.06, 0.066],
+      [s * 0.101, 0.53, 0.004, 0.058, 0.063], [s * 0.102, 0.44, -0.006, 0.059, 0.066], [s * 0.103, 0.35, -0.01, 0.052, 0.058], [s * 0.104, 0.25, -0.01, 0.046, 0.054],
+    ], (t, a) => ribs(t, 0.4, 0.68, 7, 0.0034) + 0.002 * Math.sin(t * 52 + Math.sin(a - s) * 2.6) * THREE.MathUtils.smoothstep(t, 0.12, 0.24));
+    place(skin(leg, { across: 26, down: 80 }), cloth);
+    place(skin(leg.plain, { ...facing(FRONT, 1), top: a => 0.475 + 0.02 * away(a) ** 2, bottom: a => 0.61 - 0.03 * away(a) ** 2, off: 0.012, across: 14, down: 12 }), hard);
+    place(skin(leg, { top: 0.335, bottom: 0.362, off: 0.004, across: 28, down: 3 }), orange);
+    // A pocket on the thigh, held by a strap.
+    mount(leg, outer - s * 0.45, 0.235, 0.008, pad(0.078, 0.112, 0.022, 0.008), cloth);
+    mount(leg, outer - s * 0.45, 0.2, 0.0205, pad(0.08, 0.036, 0.005, 0.002), hard);
+    mount(leg, outer - s * 0.45, 0.213, 0.0245, pad(0.014, 0.012, 0.004, 0.0015), rail);
+    // The boot: a shaft with two straps, a shaped foot, and a sole with treads.
+    place(skin(leg, { top: a => 0.79 + 0.02 * Math.cos(a - FRONT), bottom: 1, off: 0.009, across: 28, down: 12 }), hard);
+    for (const t of [0.855, 0.93]) { place(skin(leg, { top: t, bottom: t + 0.025, off: 0.013, across: 28, down: 3 }), rubber); mount(leg, FRONT + s * 0.35, t + 0.0125, 0.0145, pad(0.018, 0.02, 0.006, 0.002), rail); }
+    const side = (points, wide, bevel, material) => {
+      const shape = new THREE.Shape(); shape.moveTo(...points[0]); for (const point of points.slice(1)) point.length === 2 ? shape.lineTo(...point) : shape.quadraticCurveTo(...point); shape.closePath();
+      place(new THREE.ExtrudeGeometry(shape, { depth: wide - bevel * 2, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 4, curveSegments: 10 }).translate(0, 0, -(wide - bevel * 2) / 2).rotateY(-FRONT).rotateY(s * 0.12).translate(s * 0.106, 0, 0), material);
+    };
+    side([[-0.077, 0.166], [0.12, 0.166], [0.168, 0.166, 0.165, 0.195], [0.158, 0.228, 0.105, 0.238], [0.066, 0.25, 0.046, 0.268], [-0.052, 0.268], [-0.084, 0.25, -0.077, 0.166]], 0.106, 0.026, hard);
+    place(new THREE.SphereGeometry(1, 24, 16).scale(0.0525, 0.045, 0.061).translate(s * 0.104, 0.256, -0.01), hard);
+    side([[0.108, 0.17], [0.15, 0.17], [0.173, 0.172, 0.17, 0.196], [0.164, 0.215, 0.13, 0.221]], 0.1, 0.012, rubber);
+    side([[-0.084, 0.1465], [0.15, 0.1465], [0.182, 0.15, 0.178, 0.176], [-0.086, 0.176]], 0.112, 0.004, rubber);
+  }
+}

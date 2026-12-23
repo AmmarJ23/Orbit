@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createDecals, needleAngle } from './room-decals.js';
+import { buildSuit } from './room-suit.js';
 
 const BOARD = { w: 0.456, h: 0.912, tex: [400, 800], z: 0.595, y: 1.66 };
 const WALL = 1.61; // The walls' inner face, from the middle of the room.
@@ -513,50 +514,13 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
 
     // Left of the hatch: a space suit on its rack.
     {
-      const x = -0.99, front = 0.17;
-      const at = (dx, y, dz = 0) => new THREE.Vector3(x + dx, y, front + dz);
-      const limb = (from, to, radius, material) => {
-        const way = to.clone().sub(from), shape = new THREE.CapsuleGeometry(radius, way.length(), 6, 16);
-        const mesh = add(shape, material, 0, 0, 0);
-        mesh.position.copy(from).add(to).multiplyScalar(0.5);
-        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize());
-      };
-      const cuff = (from, to, radius, material, share) => {
-        const way = to.clone().sub(from), mesh = add(new THREE.CylinderGeometry(radius, radius, 0.03, 20), material, 0, 0, 0);
-        mesh.position.copy(from).addScaledVector(way, share);
-        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize());
-      };
+      const x = -0.99, front = 0.2;
       plate(0.68, 1.98, 0.1, 0.014, 1.08, 0, panel).position.x = x;
       box(0.05, 1.5, 0.03, x, 0.95, 0.014, bezel);
-      box(0.36, 0.52, 0.09, x, 1.32, 0.04, bezel); // Life support, on the back.
-      const round = (radius, sx, sy, sz, y, z, material) => add(new THREE.SphereGeometry(radius, 24, 16).scale(sx, sy, sz), material, x, y, z);
-      round(0.2, 1, 1.2, 0.68, 1.32, front, white);
-      round(0.17, 1, 0.85, 0.75, 1.04, front, white);
-      add(new THREE.CylinderGeometry(0.168, 0.168, 0.035, 28).scale(1, 1, 0.76), bezel, x, 1.12, front);
-      add(new THREE.CylinderGeometry(0.115, 0.125, 0.035, 28), rail, x, 1.565, front);
-      round(0.15, 1, 1, 1, 1.69, front, white);
-      // The visor is a cap of a slightly larger sphere, with a rim along its edge.
-      const visor = (radius, edge, ...part) => new THREE.SphereGeometry(radius, 40, 16, ...part, edge).rotateX(Math.PI / 2 + 0.08);
-      add(visor(0.154, 0.92, 0, Math.PI * 2, 0), dark, x, 1.69, front);
-      add(visor(0.1555, 0.16, 3.6, 1.1, 0.56), sheen, x, 1.69, front);
-      add(new THREE.TorusGeometry(Math.sin(0.92) * 0.154, 0.009, 10, 48).translate(0, 0, Math.cos(0.92) * 0.154).rotateX(0.08), bezel, x, 1.69, front);
-      box(0.17, 0.12, 0.045, x, 1.33, front + 0.115, bezel);
-      for (const dx of [-0.05, 0, 0.05]) disc(0.013, 0.012, x + dx, 1.35, front + 0.16, dx ? rail : orange, 14);
-      box(0.11, 0.012, 0.004, x, 1.305, front + 0.16, cable);
-      for (const side of [-1, 1]) {
-        const shoulder = at(side * 0.185, 1.44), elbow = at(side * 0.255, 1.19, 0.015), wrist = at(side * 0.245, 0.97, 0.05);
-        limb(shoulder, elbow, 0.066, white); limb(elbow, wrist, 0.056, white);
-        cuff(shoulder, elbow, 0.07, orange, 0.42); cuff(elbow, wrist, 0.062, rail, 0.95);
-        limb(at(side * 0.245, 0.92, 0.055), at(side * 0.24, 0.87, 0.06), 0.045, bezel);
-        const hip = at(side * 0.09, 0.92), knee = at(side * 0.1, 0.6, 0.015), ankle = at(side * 0.1, 0.3);
-        limb(hip, knee, 0.086, white); limb(knee, ankle, 0.074, white);
-        cuff(hip, knee, 0.09, orange, 0.45); cuff(knee, ankle, 0.082, rail, 0.93);
-        limb(at(side * 0.1, 0.2, -0.02), at(side * 0.1, 0.19, 0.07), 0.062, bezel);
-        box(0.13, 0.03, 0.24, x + side * 0.1, 0.13, front - 0.1, cable);
-        // Rack arms under the shoulders.
-        box(0.03, 0.03, 0.13, x + side * 0.13, 1.52, 0.014, rail);
-      }
-      box(0.5, 0.03, 0.3, x, 0.1, 0.01, frame);
+      buildSuit((geometry, material) => add(geometry, material, x, 0, front), { rail, bezel, cable, orange, dark, sheen, lit, amber, ink, print });
+      // The stand, with a plate under each boot.
+      box(0.5, 0.03, 0.36, x, 0.1, 0.01, frame);
+      for (const side of [-1, 1]) box(0.15, 0.03, 0.3, x + side * 0.112, 0.13, front - 0.11, cable);
       label(wall, 'SUIT 1', x, 1.965, 0.014, 0.18);
     }
 

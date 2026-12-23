@@ -12,7 +12,7 @@ const PLACES = {
   pressure: [0, 0, 420, 420], oxygen: [430, 0, 240, 240], carbon: [680, 0, 240, 240], temperature: [930, 0, 240, 240], humidity: [1180, 0, 240, 240],
   crank: [0, 1030, 400, 400], valve: [410, 1030, 400, 400],
   warning: [0, 430, 400, 190], status: [0, 630, 560, 130], alarms: [0, 770, 1000, 110], medkit: [1010, 520, 420, 330],
-  extinguisher: [1440, 0, 600, 860], tag1: [570, 520, 210, 240], tag2: [790, 520, 210, 240], planter: [0, 890, 310, 90], day: [820, 1030, 120, 60], stripes: [430, 890, 560, 60], bottle: [1010, 860, 300, 150],
+  extinguisher: [1440, 0, 600, 860], tag1: [570, 520, 210, 240], tag2: [790, 520, 210, 240], planter: [0, 890, 310, 90], day: [820, 1030, 120, 60], name: [820, 1100, 200, 60], patch: [1030, 1030, 240, 240], stripes: [430, 890, 560, 60], bottle: [1010, 860, 300, 150],
   mask: [1320, 870, 400, 110],
 };
 // Each gauge: its scale, its coloured bands, and the reading.
@@ -113,6 +113,15 @@ const DRAW = {
     g.fillStyle = '#1b2230'; g.font = `bold 38px ${SANS}`; g.fillText('LETTUCE', 214, h / 2 + 2, w - 140);
   },
   day(g, w, h) { g.fillStyle = '#0d131d'; g.fillRect(0, 0, w, h); g.fillStyle = '#e6ebf3'; g.font = `bold 44px ${SANS}`; g.fillText('DAY', w / 2, h / 2 + 2); },
+  name(g, w, h) { g.fillStyle = '#1b2230'; g.fillRect(0, 0, w, h); g.strokeStyle = '#8d98aa'; g.lineWidth = 3; g.strokeRect(5, 5, w - 10, h - 10); g.fillStyle = '#e6ebf3'; g.font = `bold 36px ${SANS}`; g.fillText('ORBIT', w / 2, h / 2 + 2); },
+  // The mission patch: a planet with a ring, and a small moon.
+  patch(g, w) {
+    const c = w / 2, ring = (from, to) => { g.beginPath(); g.ellipse(c, c, 88, 27, -0.4, from, to); g.stroke(); };
+    g.fillStyle = '#1d3f78'; g.fillRect(0, 0, w, w); g.strokeStyle = '#d8dee8'; g.lineWidth = 9; g.beginPath(); g.arc(c, c, c - 9, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 10; g.strokeStyle = '#e8a06c'; ring(Math.PI, Math.PI * 2);
+    g.fillStyle = '#a9cdf4'; g.beginPath(); g.arc(c, c, 45, 0, Math.PI * 2); g.fill(); ring(0, Math.PI);
+    g.fillStyle = '#eef2f8'; g.beginPath(); g.arc(c + 42, c - 62, 9, 0, Math.PI * 2); g.fill();
+  },
   stripes(g, w, h) {
     g.fillStyle = '#16191f'; g.fillRect(0, 0, w, h); g.fillStyle = '#d9a432';
     for (let x = -h; x < w; x += 56) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + h, 0); g.lineTo(x + h + 28, 0); g.lineTo(x + 28, h); g.fill(); }
