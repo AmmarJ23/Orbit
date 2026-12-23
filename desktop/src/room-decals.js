@@ -10,7 +10,7 @@ const SANS = '"DIN Alternate", "Avenir Next Condensed", "Helvetica Neue", Arial,
 // Places on the sheet: x, y, width, height.
 const PLACES = {
   pressure: [0, 0, 420, 420], oxygen: [430, 0, 240, 240], carbon: [680, 0, 240, 240], temperature: [930, 0, 240, 240], humidity: [1180, 0, 240, 240],
-  crank: [430, 250, 260, 260], valve: [700, 250, 200, 200], opening: [910, 250, 250, 210], closing: [1170, 250, 250, 210],
+  crank: [430, 250, 260, 260], valve: [700, 250, 200, 200],
   warning: [0, 430, 400, 190], status: [0, 630, 560, 130], alarms: [0, 770, 1000, 110], medkit: [1010, 520, 420, 330],
   extinguisher: [1440, 0, 600, 860], tag1: [570, 520, 210, 240], tag2: [790, 520, 210, 240], planter: [0, 890, 420, 90], stripes: [430, 890, 560, 60], bottle: [1010, 860, 300, 150],
   mask: [1320, 870, 400, 110],
@@ -46,18 +46,16 @@ const DRAW = {
     g.fillStyle = '#b9c1cd'; g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.fill();
     g.strokeStyle = '#4f9d62'; g.lineWidth = 12; g.beginPath(); g.arc(c, c, c - 14, -2.5, -1.7); g.stroke();
     g.strokeStyle = '#c0392f'; g.beginPath(); g.arc(c, c, c - 14, -1.4, -0.6); g.stroke();
-    g.fillStyle = '#1b2230'; g.font = `bold 21px ${SANS}`; g.fillText('EQUALIZE', c, w - 24);
+    g.fillStyle = '#1b2230'; g.font = `bold 21px ${SANS}`; g.fillText('EQUALISE', c, w - 24);
     g.fillText('OPEN', 62, 44); g.fillText('CLOSED', w - 62, 44, 62);
   },
-  opening(g, w, h) { steps(g, w, h, 'OPENING HATCH', ['1  Look through window', '2  Open equalize valve', '3  Wait for ΔP 0', '4  Engage crank', '5  Turn to UNLATCH', '6  Stow crank']); },
-  closing(g, w, h) { steps(g, w, h, 'CLOSING HATCH', ['1  Clean hatch seal', '2  Seat hatch in frame', '3  Turn to LATCH', '4  Stow crank', '5  Close equalize valve', '6  Check for leaks']); },
   warning(g, w, h) {
     g.fillStyle = '#e2ab35'; g.fillRect(0, 0, w, h);
     g.strokeStyle = '#16191f'; g.lineWidth = 6; g.strokeRect(9, 9, w - 18, h - 18);
     g.fillStyle = '#16191f'; g.fillRect(9, 9, w - 18, 56);
     g.fillStyle = '#e2ab35'; g.font = `bold 46px ${SANS}`; g.fillText('WARNING', w / 2, 39);
     g.fillStyle = '#16191f'; g.font = `bold 28px ${SANS}`;
-    ['EQUALIZE PRESSURE', 'BEFORE UNLATCHING', 'HATCH'].forEach((line, i) => g.fillText(line, w / 2, 90 + i * 34));
+    ['EQUALISE PRESSURE', 'BEFORE UNLATCHING', 'HATCH'].forEach((line, i) => g.fillText(line, w / 2, 90 + i * 34));
   },
   status(g, w, h) {
     g.fillStyle = '#1a212c'; g.fillRect(0, 0, w, h);
@@ -122,11 +120,6 @@ const DRAW = {
     g.fillStyle = '#c9d0da'; g.fillRect(0, 0, w, h); g.fillStyle = '#1b2230'; g.font = `bold 32px ${SANS}`; g.fillText('1  MASK ON', w / 2, 34); g.fillText('2  OPEN VALVE', w / 2, 78);
   },
 };
-function steps(g, w, h, title, lines) {
-  g.fillStyle = '#c9d0da'; g.fillRect(0, 0, w, h); g.fillStyle = '#1b2230'; g.fillRect(0, 0, w, 42);
-  g.fillStyle = '#eef1f5'; g.font = `bold 26px ${SANS}`; g.fillText(title, w / 2, 22);
-  g.textAlign = 'left'; g.fillStyle = '#1b2230'; g.font = `bold 20px ${SANS}`; lines.forEach((line, i) => g.fillText(line, 16, 62 + i * 26, w - 28)); g.textAlign = 'center';
-}
 function tag(g, w, h, id, name, count) {
   g.fillStyle = '#e4e6e8'; g.fillRect(0, 0, w, h); g.fillStyle = '#c4643f'; g.fillRect(0, 0, w, 58);
   g.fillStyle = '#fff'; g.font = `bold 42px ${SANS}`; g.fillText(id, w / 2, 31);

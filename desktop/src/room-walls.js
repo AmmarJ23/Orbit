@@ -412,16 +412,33 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
 
       // Labels stand on thin plates above the ribs.
       const notice = (name, w, h, x, y) => { box(w + 0.008, h + 0.008, 0.02, x, y, 0.036, cable); add(print(name, new THREE.PlaneGeometry(w, h)), ink, x, y, 0.0572); };
-      notice('opening', 0.14, 0.1176, 0.28, cy + 0.27);
-      notice('closing', 0.14, 0.1176, -0.28, cy + 0.27);
       notice('warning', 0.18, 0.0855, 0, cy - 0.6);
       notice('stripes', 0.42, 0.045, 0, cy - 0.98);
-      // The pressure equalization valve, closed.
+      // The pressure equalisation valve, closed.
       const [vx, vy] = [-0.262, cy - 0.262];
       disc(0.066, 0.02, vx, vy, 0.036, rail, 36);
       add(print('valve', new THREE.CircleGeometry(0.062, 36)), ink, vx, vy, 0.0572);
       disc(0.025, 0.036, vx, vy, 0.0565, cable, 24);
       box(0.012, 0.056, 0.016, vx, vy, 0.0925, yellow).rotation.z = -0.8;
+      // Wiring: the valve and the crank report to a junction box under the gear, next to a sensor that
+      // counts the teeth. The cables pass under the rods. A flexible lead crosses to the frame by a hinge.
+      const wire = (radius, material, ...points) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(([x, y, z = 0.052]) => new THREE.Vector3(x, cy + y, z))), points.length * 14, radius, 10), material, 0, 0, 0);
+      const plug = (x, y, turn) => { for (const [long, radius, shift] of [[0.026, 0.0095, 0], [0.012, 0.0115, 0.012]]) add(new THREE.CylinderGeometry(radius, radius, long, 12).translate(0, shift, 0).rotateZ(turn), long > 0.02 ? rail : cable, x, cy + y, 0.052); };
+      box(0.1, 0.05, 0.026, 0, cy - 0.318, 0.036, bezel);
+      box(0.086, 0.036, 0.003, 0, cy - 0.318, 0.062, shell);
+      for (const x of [-0.036, 0.036]) disc(0.004, 0.003, x, cy - 0.318, 0.065, rail, 6);
+      disc(0.005, 0.004, 0, cy - 0.318, 0.065, ready, 16);
+      box(0.044, 0.026, 0.034, 0, cy - 0.247, 0.036, cable);
+      wire(0.004, orange, [0, -0.255], [0.004, -0.275], [0, -0.298]);
+      for (const side of [-1, 1]) {
+        wire(0.0055, orange, [side * 0.045, -0.309], [side * 0.09, -0.306], [side * 0.145, -0.312], [side * 0.19, -0.304], [side * 0.222, -0.288, 0.043]);
+        wire(0.0055, cable, [side * 0.045, -0.327], [side * 0.09, -0.329], [side * 0.15, -0.34], [side * 0.205, -0.338], [side * 0.242, -0.31, 0.043]);
+        plug(side * 0.057, -0.309, side * Math.PI / 2); plug(side * 0.057, -0.327, side * Math.PI / 2);
+        box(0.012, 0.044, 0.026, side * 0.118, cy - 0.32, 0.036, rail);
+      }
+      wire(0.0085, cable, [-0.28, -0.31, 0.04], [-0.302, -0.35, 0.049], [-0.345, -0.378], [-0.385, -0.372, 0.066], [-0.435, -0.362, 0.088], [-0.475, -0.37, 0.078], [-0.492, -0.385, 0.066]);
+      disc(0.019, 0.012, -0.494, cy - 0.388, 0.0615, rail, 6);
+      box(0.03, 0.034, 0.03, -0.33, cy - 0.37, 0.036, rail);
       // Grab handles above and below the window.
       for (const s of [-1, 1]) {
         const hy = cy + s * 0.43, points = [[-0.1, 0.045], [-0.1, 0.085], [-0.082, 0.104], [0, 0.104], [0.082, 0.104], [0.1, 0.085], [0.1, 0.045]].map(([x, z]) => new THREE.Vector3(x, hy, z));
