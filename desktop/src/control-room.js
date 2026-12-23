@@ -133,7 +133,6 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const white = new THREE.MeshBasicMaterial({ color: 0xffffff }); // Knob pointers and marks.
   // Ambient strips take the Room lights setting; toneMapped off keeps them vivid.
   const led = new THREE.MeshBasicMaterial({ color: CLAUDE, toneMapped: false });
-  const ledWash = new THREE.MeshBasicMaterial({ color: CLAUDE, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
   const box = (w, h, d, x, y, z, material = shell, parent = body) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z);
@@ -151,26 +150,29 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   };
   // One bar along a bent line, mitred at each bend. The line must lie in the plane that `normal` faces.
   // `wide` is the size along that normal and `deep` the size towards the seat, where the edges are bevelled.
-  const bar = (line, normal, wide, deep, material = frame, bevel = 0) => {
+  // A `closed` line joins its last point to its first, and its bevel faces the middle of the loop.
+  const bar = (line, normal, wide, deep, material = frame, bevel = 0, closed = false) => {
     const facing = normal.clone().normalize();
-    const along = line.slice(1).map((point, i) => point.clone().sub(line[i]).normalize());
-    const middle = line[line.length >> 1];
-    if (facing.clone().cross(along[along.length >> 1]).dot(EYE.clone().sub(middle)) < 0) facing.negate();
+    const count = line.length;
+    const along = line.slice(closed ? 0 : 1).map((point, i) => (closed ? line[(i + 1) % count] : point).clone().sub(line[i]).normalize());
+    const middle = line[count >> 1];
+    const target = closed ? line.reduce((sum, point) => sum.add(point), new THREE.Vector3()).divideScalar(count) : EYE.clone();
+    if (facing.clone().cross(along[along.length >> 1]).dot(target.sub(middle)) < 0) facing.negate();
     const w = wide / 2, d = deep / 2;
     const profile = bevel ? [[-d, -w], [d - bevel, -w], [d, bevel - w], [d, w - bevel], [d - bevel, w], [-d, w]] : [[-d, -w], [d, -w], [d, w], [-d, w]];
     const n = profile.length, position = [], index = [];
     line.forEach((point, i) => {
-      const before = facing.clone().cross(along[i - 1] ?? along[i]), after = facing.clone().cross(along[i] ?? along[i - 1]);
+      const before = facing.clone().cross(along[i - 1] ?? along[closed ? count - 1 : i]), after = facing.clone().cross(along[i] ?? along[i - 1]);
       const inward = before.clone().add(after).normalize();
       inward.divideScalar(inward.dot(before)); // Keeps the bar's depth through the bend.
       for (const [u, v] of profile) position.push(...point.clone().addScaledVector(inward, u).addScaledVector(facing, v).toArray());
-      if (i) for (let k = 0; k < n; k++) {
-        const a = (i - 1) * n + k, b = (i - 1) * n + (k + 1) % n;
-        index.push(a, b, b + n, a, b + n, a + n);
+      if (i || closed) for (let k = 0; k < n; k++) {
+        const from = (i + count - 1) % count * n, to = i * n, next = (k + 1) % n;
+        index.push(from + k, from + next, to + next, from + k, to + next, to + k);
       }
     });
-    const last = (line.length - 1) * n;
-    for (let k = 1; k < n - 1; k++) index.push(0, k + 1, k, last, last + k, last + k + 1);
+    const last = (count - 1) * n;
+    if (!closed) for (let k = 1; k < n - 1; k++) index.push(0, k + 1, k, last, last + k, last + k + 1);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(position.length / 3 * 2), 2)); // Merging needs it.
@@ -227,6 +229,12 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   seal(sills, UP, 0.1); seal(mids, UP, 0.075); seal(tops, UP, 0.12);
   const toward = (from, to, distance) => from.clone().addScaledVector(to.clone().sub(from).normalize(), distance);
   const boltShape = new THREE.CylinderGeometry(0.006, 0.006, 0.006, 6).rotateX(Math.PI / 2);
+  const bolt = (point, facing) => {
+    const mesh = new THREE.Mesh(boltShape, rail);
+    mesh.position.copy(point);
+    mesh.quaternion.setFromUnitVectors(Z, facing);
+    body.add(mesh);
+  };
   points.forEach(([s, m, t], i) => {
     const upright = isPost(ribs[i]);
     const across = upright ? Z : m.clone().sub(s).cross(t.clone().sub(m)).normalize();
@@ -239,12 +247,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
         const inward = across.clone().cross(to.clone().sub(from)).normalize();
         const spot = toward(from, to, distance);
         if (inward.dot(EYE.clone().sub(spot)) < 0) inward.negate();
-        for (const side of [-0.02, 0.02]) {
-          const bolt = new THREE.Mesh(boltShape, rail);
-          bolt.position.copy(spot).addScaledVector(inward, 0.055).addScaledVector(across, side);
-          bolt.quaternion.setFromUnitVectors(Z, inward);
-          body.add(bolt);
-        }
+        for (const side of [-0.02, 0.02]) bolt(spot.clone().addScaledVector(inward, 0.055).addScaledVector(across, side), inward);
       }
     };
     sleeve([toward(m, s, 0.08), m, toward(m, t, 0.08)], [[m, s, 0.06], [m, t, 0.06]]);
@@ -258,37 +261,34 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   });
   // A lit strip along the inside of the sill.
   bar(sills.map(point => new THREE.Vector3(point.x * 0.985, SILL.y + 0.035, point.z * 0.985)), UP, 0.018, 0.018, led);
+  // Skylight: a cupola in the ceiling. Struts rise from a long eight-sided frame to a smaller window.
+  const cupola = (x, z, cutX, cutZ, y) => [[-cutX, -z], [cutX, -z], [x, -cutZ], [x, cutZ], [cutX, z], [-cutX, z], [-x, cutZ], [-x, -cutZ]].map(([px, pz]) => new THREE.Vector3(px, y, 0.87 + pz));
+  const base = cupola(1.22, 0.4, 0.78, 0.15, CEILING);
+  const crown = cupola(0.66, 0.17, 0.46, 0.06, CEILING + 0.2);
+  bar(base, UP, 0.09, 0.07, frame, 0.02, true);
+  bar(crown, UP, 0.05, 0.05, frame, 0.014, true);
+  bar(base, UP, 0.02, 0.11, cable, 0, true); bar(crown, UP, 0.02, 0.085, cable, 0, true);
+  base.forEach((low, i) => {
+    const high = crown[i], next = (i + 1) % base.length;
+    const rise = high.clone().sub(low).normalize();
+    const across = rise.clone().cross(UP).normalize();
+    const inward = across.clone().cross(rise);
+    if (inward.dot(EYE.clone().sub(low)) < 0) inward.negate();
+    bar([low, high], across, 0.045, 0.055, frame, 0.01);
+    seal([low, high], across, 0.075);
+    bar([low, toward(low, high, 0.11)], across, 0.066, 0.08, panel, 0.012);
+    bar([toward(high, low, 0.06), high], across, 0.06, 0.066, panel, 0.01);
+    for (const side of [-0.015, 0.015]) bolt(toward(low, high, 0.085).addScaledVector(inward, 0.041).addScaledVector(across, side), inward);
+    quad(low, base[next], crown[next], high);
+  });
+  quad(crown[0], crown[1], crown[4], crown[5]); quad(crown[1], crown[2], crown[3], crown[4]); quad(crown[5], crown[6], crown[7], crown[0]);
   // The ceiling follows the canopy's top rail, so no corner of it shows outside the panes.
-  const ceiling = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([...tops, { x: 1.7, z: REAR.z }, { x: 1.7, z: 1.48 }, { x: -1.7, z: 1.48 }, { x: -1.7, z: REAR.z }].map(({ x, z }) => new THREE.Vector2(x, z)))).rotateX(Math.PI / 2), shell);
+  const flat = ({ x, z }) => new THREE.Vector2(x, z);
+  const outline = new THREE.Shape([...tops, { x: 1.7, z: REAR.z }, { x: 1.7, z: 1.48 }, { x: -1.7, z: 1.48 }, { x: -1.7, z: REAR.z }].map(flat));
+  outline.holes.push(new THREE.Path(base.map(flat)));
+  const ceiling = new THREE.Mesh(new THREE.ShapeGeometry(outline).rotateX(Math.PI / 2), shell);
   ceiling.position.y = CEILING;
   body.add(ceiling);
-  // A panel hangs just below the ceiling, and light in the Room lights colour spills from behind its
-  // edge. `raft` is its outline (x, z), and the wash fades from there across the ceiling.
-  const raftSide = [[0.88, -0.3], [1.42, 0.32], [1.42, 1.1], [1.27, 1.25]];
-  const raft = [...raftSide, ...raftSide.map(([x, z]) => [-x, z]).reverse()].map(([x, z]) => new THREE.Vector2(x, z));
-  const raftMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(raft), { depth: 0.011, bevelThickness: 0.006, bevelSize: 0.008, bevelSegments: 1 }).rotateX(Math.PI / 2), panel);
-  raftMesh.position.y = CEILING - 0.012;
-  body.add(raftMesh);
-  for (const [z, w] of [[0.4, 2.82], [0.85, 2.82]]) box(w, 0.002, 0.006, 0, CEILING - 0.029, z, cable);
-  const corners = raft.map((point, i) => {
-    const out = (from, to) => { const d = to.clone().sub(from).normalize(); return new THREE.Vector2(d.y, -d.x); };
-    const before = out(raft.at(i - 1), point), after = out(point, raft[(i + 1) % raft.length]);
-    const outward = before.clone().add(after).normalize();
-    return outward.divideScalar(outward.dot(before));
-  });
-  const fade = [[-0.02, 1, 1.5], [0.03, 1, 1.5], [0.042, 0.85, 1.15], [0.06, 0.52, 1], [0.085, 0.27, 1], [0.12, 0.1, 1], [0.17, 0, 1]]; // Distance from the edge, opacity, brightness.
-  const wash = { position: [], color: [], index: [] };
-  fade.forEach(([distance, opacity, bright], ring) => raft.forEach((point, i) => {
-    const n = raft.length, next = (i + 1) % n, at = ring * n;
-    wash.position.push(point.x + corners[i].x * distance, CEILING - 0.002, point.y + corners[i].y * distance);
-    wash.color.push(bright, bright, bright, opacity);
-    if (ring) wash.index.push(at - n + i, at - n + next, at + next, at - n + i, at + next, at + i);
-  }));
-  const washGeometry = new THREE.BufferGeometry();
-  washGeometry.setAttribute('position', new THREE.Float32BufferAttribute(wash.position, 3));
-  washGeometry.setAttribute('color', new THREE.Float32BufferAttribute(wash.color, 4));
-  washGeometry.setIndex(wash.index);
-  body.add(new THREE.Mesh(washGeometry, ledWash));
   const glassGeometry = new THREE.BufferGeometry();
   glassGeometry.setAttribute('position', new THREE.Float32BufferAttribute(glass, 3));
   body.add(new THREE.Mesh(glassGeometry, new THREE.MeshBasicMaterial({ color: 0x9cc8ff, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false })));
@@ -404,12 +404,16 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // Cable pairs from a plug on the overhead panel's rear edge, clipped along the ceiling and down the
   // back corners into a junction box.
   for (const side of [-1, 1]) {
+    // Along the canopy edge and the wall, so the middle of the ceiling stays clear. Each point has the
+    // direction in which the pair lies side by side.
     const run = shift => new THREE.CatmullRomCurve3([
-      [0.5, 2.39, 0.16], [0.5, 2.4, 0.3], [0.62, 2.4, 0.5], [1.2, 2.4, 1.08], [1.42, 2.385, 1.28], [1.5, 2.3, 1.385], [1.5, 2.1, 1.395], [1.5, 1.1, 1.395], [1.5, 0.2, 1.395],
-    ].map(([x, y, z]) => new THREE.Vector3(side * (x + shift), y, z)));
-    for (const shift of [-0.026, 0.026]) body.add(new THREE.Mesh(new THREE.TubeGeometry(run(shift), 96, 0.018, 8), cable));
+      [0.5, 2.39, 0.16, 1, 0], [0.5, 2.395, 0.24, 1, 0], [0.56, 2.395, 0.32, 0.7, -0.7], [0.7, 2.395, 0.34, 0, -1], [1.32, 2.395, 0.34, 0, -1], [1.44, 2.395, 0.4, 0.7, -0.7], [1.47, 2.395, 0.54, 1, 0], [1.47, 2.395, 1.2, 1, 0],
+      [1.48, 2.37, 1.33, 1, 0], [1.5, 2.25, 1.39, 1, 0], [1.5, 2.1, 1.395, 1, 0], [1.5, 1.1, 1.395, 1, 0], [1.5, 0.2, 1.395, 1, 0],
+    ].map(([x, y, z, nx, nz]) => new THREE.Vector3(side * (x + nx * shift), y, z + nz * shift)));
+    for (const shift of [-0.026, 0.026]) body.add(new THREE.Mesh(new THREE.TubeGeometry(run(shift), 160, 0.018, 8), cable));
     box(0.14, 0.06, 0.07, side * 0.5, 2.392, 0.17, bezel);
-    for (const [x, z] of [[0.76, 0.64], [1.1, 0.98]]) box(0.1, 0.05, 0.03, side * x, CEILING - 0.05, z, bezel).rotation.y = side * Math.PI / 4;
+    box(0.03, 0.055, 0.1, side * 1.0, CEILING - 0.05, 0.34, bezel);
+    for (const z of [0.72, 1.1]) box(0.1, 0.055, 0.03, side * 1.47, CEILING - 0.05, z, bezel);
     for (const y of [2.0, 1.3, 0.6]) box(0.112, 0.03, 0.055, side * 1.5, y, 1.394, bezel);
     box(0.15, 0.22, 0.08, side * 1.48, 0.17, 1.38, panel);
     box(0.12, 0.012, 0.004, side * 1.48, 0.24, 1.339, led);
@@ -1407,7 +1411,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const stripColour = new THREE.Color(CLAUDE);
   // Sunlight from the scene also reaches the shell, so the dark comes from the surfaces themselves.
   // Parts that set their own colour elsewhere (strips, lamps, screens) are left out.
-  const ownColour = new Set([led, ledWash, launchButtonMaterial, ...buttons.map(button => button.material), ...screens.map(screen => screen.lampMaterial), ...circuits.map(({ panel }) => panel.glass.material)]);
+  const ownColour = new Set([led, launchButtonMaterial, ...buttons.map(button => button.material), ...screens.map(screen => screen.lampMaterial), ...circuits.map(({ panel }) => panel.glass.material)]);
   const surfaces = new Map();
   body.traverse(object => {
     const material = object.isMesh ? object.material : null;
@@ -1427,7 +1431,6 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const strips = ramp(0, POWER.strips);
     mains = catchLevel(power - POWER.mains);
     led.color.copy(stripColour).multiplyScalar(strips);
-    ledWash.color.copy(led.color);
     glow.intensity = glowFull * strips;
     fill.intensity = fillFull * mains;
     const lit = POWER.dark + (1 - POWER.dark) * mains;
@@ -1520,11 +1523,11 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
 
   function setLights(mode) {
     const off = mode === 'off';
-    led.visible = ledWash.visible = !off;
+    led.visible = !off;
     glow.visible = !off;
     const colour = LIGHTS[mode] ?? LIGHTS.amber;
     stripColour.set(colour); glow.color.set(colour);
-    if (power === Infinity) { led.color.copy(stripColour); ledWash.color.copy(stripColour); }
+    if (power === Infinity) led.color.copy(stripColour);
   }
 
   const raycaster = new THREE.Raycaster();
