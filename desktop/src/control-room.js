@@ -391,7 +391,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     // Along the canopy edge and the wall, so the middle of the ceiling stays clear. Each point has the
     // direction in which the pair lies side by side.
     const run = shift => new THREE.CatmullRomCurve3([
-      [0.67, 2.29, -0.34, 0, -1], [0.76, 2.305, -0.335, 0.1, -1], [0.86, 2.365, -0.3, 0.45, -0.89], [0.97, 2.395, -0.235, 0.756, -0.654], [1.186, 2.395, 0.007, 0.756, -0.654], [1.39, 2.395, 0.245, 0.756, -0.654], [1.452, 2.395, 0.37, 0.93, -0.36], [1.47, 2.395, 0.54, 1, 0], [1.47, 2.395, 1.2, 1, 0],
+      [0.67, 2.29, -0.34, 0, -1], [0.77, 2.306, -0.33, 0.203, -0.979], [0.861, 2.343, -0.301, 0.415, -0.91], [0.943, 2.379, -0.251, 0.607, -0.794], [1.016, 2.395, -0.182, 0.756, -0.654], [1.186, 2.395, 0.007, 0.756, -0.654], [1.39, 2.395, 0.245, 0.756, -0.654], [1.452, 2.395, 0.37, 0.93, -0.36], [1.47, 2.395, 0.54, 1, 0], [1.47, 2.395, 1.2, 1, 0],
       [1.48, 2.37, 1.33, 1, 0], [1.5, 2.25, 1.39, 1, 0], [1.5, 2.1, 1.395, 1, 0], [1.5, 1.1, 1.395, 1, 0], [1.5, 0.2, 1.395, 1, 0],
     ].map(([x, y, z, nx, nz]) => new THREE.Vector3(side * (x + nx * shift), y, z + nz * shift)));
     for (const shift of [-0.026, 0.026]) body.add(new THREE.Mesh(new THREE.TubeGeometry(run(shift), 160, 0.018, 8), cable));
