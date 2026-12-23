@@ -19,7 +19,7 @@ function load() {
   try { return JSON.parse(localStorage.getItem(STORE)) ?? []; } catch { return []; }
 }
 
-export function createAgentsView({ onSessions, onPreferences, focusTask, setView }) {
+export function createAgentsView({ onSessions, onPreferences, focusTask, setView, leave }) {
   let demo = load();
   let real = [];
   let connected = false;
@@ -227,6 +227,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
   $('agent-room-opening').onchange = event => onPreferences({ agentRoomOpening: event.target.value });
   $('agent-centre').onchange = event => onPreferences({ agentCentre: event.target.value });
   $('agent-finished').onchange = event => onPreferences({ agentFinished: event.target.value });
+  $('agent-room-labels').onchange = event => onPreferences({ agentRoomLabels: event.target.value });
   $('agent-room-lights').onchange = event => onPreferences({ agentRoomLights: event.target.value });
   $('agent-room-detail').onchange = event => onPreferences({ agentRoomDetail: event.target.value });
   const minutes = (id, key, low, high, fallback) => {
@@ -295,7 +296,7 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
     };
   }
 
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && open && !document.querySelector('dialog[open]')) setView('overview'); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.defaultPrevented && open && !document.querySelector('dialog[open]')) leave(); });
   setInterval(() => { if (open) drawRoom(); }, 30000);
   $('claude-code-settings').hidden = !LIVE;
   combine();
@@ -305,13 +306,15 @@ export function createAgentsView({ onSessions, onPreferences, focusTask, setView
   }
 
   return {
+    get connected() { return connected; },
     render(snapshot) {
       tasks = snapshot.tasks;
       const preferences = snapshot.preferences;
       for (const state of AGENT_STATES) $(`agent-style-${state}`).value = preferences[`agent${state[0].toUpperCase()}${state.slice(1)}`];
       $('agent-cap').value = preferences.agentCap;
       $('agent-room').value = preferences.agentRoom;
-      $('agent-room-lights').value = preferences.agentRoomLights ?? 'amber';
+      $('agent-room-labels').value = preferences.agentRoomLabels ?? 'plaque';
+      $('agent-room-lights').value = preferences.agentRoomLights ?? 'blue';
       $('agent-room-detail').value = preferences.agentRoomDetail ?? 'zoom';
       $('agent-centre').value = preferences.agentCentre ?? 'auto';
       $('agent-finished').value = preferences.agentFinished ?? 'shared';

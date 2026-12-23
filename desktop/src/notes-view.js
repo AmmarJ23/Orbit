@@ -23,7 +23,7 @@ function ago(time) {
 }
 const element = (tag, className, text) => Object.assign(document.createElement(tag), className ? { className } : {}, text != null ? { textContent: text } : {});
 
-export function createNotesView({ controller, focusTask, setView }) {
+export function createNotesView({ controller, showTask, setView, leave }) {
   const view = $('notes-view');
   let notes = [], byId = new Map(), tasks = [], tasksById = new Map(), resting = new Map();
   let preferences = defaultPreferences;
@@ -38,9 +38,10 @@ export function createNotesView({ controller, focusTask, setView }) {
   const colorOf = note => noteColor(note, preferences.noteColors);
   const saveSettings = patch => controller().savePreferences({ notesView: { ...settings(), ...patch } });
 
+  let direct = false; // Opened on one note from the control room.
   function setOpen(value) {
     if (value === open) return;
-    if (!value) { flush(); closeMenus(); }
+    if (!value) { flush(); closeMenus(); if (direct) sheet = direct = false; }
     open = value;
     clearTimeout(closing);
     view.classList.remove('closing');
@@ -58,8 +59,9 @@ export function createNotesView({ controller, focusTask, setView }) {
     if (!$('note-confirm').hidden) { $('note-confirm').hidden = true; return; }
     // Escape leaves the editor before it leaves the tab.
     if ($('note-pane').contains(document.activeElement)) { document.activeElement.blur(); return; }
-    if (sheet) { setSheet(false); return; }
-    setView('overview');
+    // A note opened from the control room goes straight back there.
+    if (sheet && !direct) { setSheet(false); return; }
+    leave();
   });
   // Unsaved typing is saved when Orbit is hidden or closed.
   document.addEventListener('visibilitychange', flush);
@@ -125,7 +127,7 @@ export function createNotesView({ controller, focusTask, setView }) {
     if (name.tagName === 'BUTTON') {
       name.type = 'button';
       name.title = 'Show in orbit';
-      name.onclick = () => { flush(); setView('overview'); focusTask(id); };
+      name.onclick = () => { flush(); showTask(id); };
     }
     item.append(name);
     if (status === 'out-of-range') item.title = 'Out of range · task hidden';
@@ -429,10 +431,11 @@ export function createNotesView({ controller, focusTask, setView }) {
       return item;
     }));
   }
-  function openNote(id) {
+  // `show` opens the view in some other way than its tab.
+  function openNote(id, show) {
     selectedId = id;
     sheet = true;
-    setView('notes');
+    if (show) { show(); direct = true; } else setView('notes');
     draw();
   }
   $('notes-more').onclick = () => setView('notes');

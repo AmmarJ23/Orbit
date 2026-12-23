@@ -250,14 +250,22 @@ pub enum AgentRoomOpening {
     Cut,
     Flight,
 }
-// The control room's ambient strips: the CLI's amber, the app's blue, or off.
+// The control room's ambient strips: the app's blue, the CLI's amber, or off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AgentRoomLights {
     #[default]
-    Amber,
     Blue,
+    Amber,
     Off,
+}
+// The labels on the control room's walls: engraved metal plates or lit displays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentRoomLabels {
+    #[default]
+    Plaque,
+    Display,
 }
 // How sharp the control room's screens are drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -388,6 +396,8 @@ pub struct Preferences {
     pub paused: bool,
     pub frame_limit: u32,
     pub resolution: f64,
+    // Multisampled edges: most of the GPU cost of a frame in WebKit. Applies on the next start.
+    pub smooth_edges: bool,
     pub nebula: bool,
     pub rocks: bool,
     // The glimpse of the completed system shown while a planet completes.
@@ -418,6 +428,7 @@ pub struct Preferences {
     pub agent_room: AgentRoom,
     pub agent_room_opening: AgentRoomOpening,
     pub agent_room_lights: AgentRoomLights,
+    pub agent_room_labels: AgentRoomLabels,
     pub agent_room_detail: AgentRoomDetail,
     pub agent_centre: AgentCentre,
     pub agent_finished: AgentFinished,
@@ -451,6 +462,8 @@ struct StoredPreferences {
     paused: bool,
     frame_limit: u32,
     resolution: f64,
+    #[serde(default = "on")]
+    smooth_edges: bool,
     // Nebula and rocks once shared one `depth` switch; older rows default to on.
     depth: Option<bool>,
     nebula: Option<bool>,
@@ -502,6 +515,8 @@ struct StoredPreferences {
     #[serde(default)]
     agent_room_lights: AgentRoomLights,
     #[serde(default)]
+    agent_room_labels: AgentRoomLabels,
+    #[serde(default)]
     agent_room_detail: AgentRoomDetail,
     #[serde(default)]
     agent_centre: AgentCentre,
@@ -550,6 +565,7 @@ impl From<StoredPreferences> for Preferences {
             paused: stored.paused,
             frame_limit: stored.frame_limit,
             resolution: stored.resolution,
+            smooth_edges: stored.smooth_edges,
             nebula: stored.nebula.unwrap_or(depth),
             rocks: stored.rocks.unwrap_or(depth),
             completion_preview: stored.completion_preview.unwrap_or(true),
@@ -575,6 +591,7 @@ impl From<StoredPreferences> for Preferences {
             agent_room: stored.agent_room,
             agent_room_opening: stored.agent_room_opening,
             agent_room_lights: stored.agent_room_lights,
+            agent_room_labels: stored.agent_room_labels,
             agent_room_detail: stored.agent_room_detail,
             agent_centre: stored.agent_centre,
             agent_finished: stored.agent_finished,
@@ -609,6 +626,7 @@ impl Default for Preferences {
             paused: false,
             frame_limit: 60,
             resolution: 1.5,
+            smooth_edges: true,
             nebula: true,
             rocks: true,
             completion_preview: true,
@@ -633,7 +651,8 @@ impl Default for Preferences {
             agent_failed: AgentFailed::Storm,
             agent_room: AgentRoom::Room,
             agent_room_opening: AgentRoomOpening::Push,
-            agent_room_lights: AgentRoomLights::Amber,
+            agent_room_lights: AgentRoomLights::Blue,
+            agent_room_labels: AgentRoomLabels::Plaque,
             agent_room_detail: AgentRoomDetail::Zoom,
             agent_centre: AgentCentre::Auto,
             agent_finished: AgentFinished::Shared,

@@ -59,4 +59,4 @@ Set `ORBIT_DIAGNOSTICS=1` when launching the executable to print native visibili
 ORBIT_DIAGNOSTICS=1 src-tauri/target/release/bundle/macos/Orbit.app/Contents/MacOS/orbit-desktop
 ```
 
-Use **Motion & quality** for frame limit and resolution. No automatic quality downgrade is applied. Measure the release bundle on the intended monitor/fullscreen size; browser FPS alone does not establish CPU/GPU efficiency. See `verification/native-smoke.md` for the foundation baseline and `verification/persistent-tasks.md` for this milestone's verification and remaining real-account checks.
+Use **Motion & quality** for frame limit, resolution and **Smooth edges**. Smooth edges (4x antialiasing) is most of the GPU cost of a frame in WebKit; a change applies on the next start. No automatic quality downgrade is applied. Measure the release bundle on the intended monitor/fullscreen size; browser FPS alone does not establish CPU/GPU efficiency. See `verification/native-smoke.md` for the foundation baseline and `verification/persistent-tasks.md` for this milestone's verification and remaining real-account checks.
