@@ -21,18 +21,70 @@ function soft(rings, folds = () => 0, square = 1) {
   };
   const surface = (angle, t, off = 0) => at(angle, t, off, folds(t, angle));
   surface.plain = (angle, t, off = 0) => at(angle, t, off, 0);
+  // How far a point is from the part: less than 0 inside it. Good to a few millimetres near the surface.
+  const count = rings.length * 2, spine = Array.from({ length: count + 1 }, (_, i) => {
+    const t = i / count, along = path.getTangent(t), front = V(0, 0, 1).addScaledVector(along, -along.z).normalize(), size = sizes.getPoint(t);
+    return { at: path.getPoint(t), front, side: along.clone().cross(front), wide: size.x, deep: size.y };
+  });
+  const power = 2 / square, size = Math.max(...rings.map(ring => Math.max(ring[3], ring[4])));
+  surface.box = new THREE.Box3().setFromPoints(spine.map(({ at }) => at)).expandByScalar(size);
+  surface.distance = (x, y, z) => {
+    let best = Infinity, near = 0, share = 0;
+    for (let i = 0; i < count; i++) {
+      const a = spine[i].at, b = spine[i + 1].at, bx = b.x - a.x, by = b.y - a.y, bz = b.z - a.z;
+      const t = Math.min(1, Math.max(0, ((x - a.x) * bx + (y - a.y) * by + (z - a.z) * bz) / (bx * bx + by * by + bz * bz)));
+      const dx = x - a.x - bx * t, dy = y - a.y - by * t, dz = z - a.z - bz * t, d = dx * dx + dy * dy + dz * dz;
+      if (d < best) { best = d; near = i; share = t; }
+    }
+    const a = spine[near], b = spine[near + 1], mix = (p, q) => p + (q - p) * share;
+    const dx = x - mix(a.at.x, b.at.x), dy = y - mix(a.at.y, b.at.y), dz = z - mix(a.at.z, b.at.z);
+    const u = dx * mix(a.side.x, b.side.x) + dy * mix(a.side.y, b.side.y) + dz * mix(a.side.z, b.side.z);
+    const v = dx * mix(a.front.x, b.front.x) + dy * mix(a.front.y, b.front.y) + dz * mix(a.front.z, b.front.z);
+    const flat = Math.hypot(u, v), size = (Math.abs(u / mix(a.wide, b.wide)) ** power + Math.abs(v / mix(a.deep, b.deep)) ** power) ** (1 / power);
+    const out = size < 1e-3 ? -Math.min(a.wide, a.deep) : flat * (1 - 1 / size), past = Math.sqrt(Math.max(0, best - flat * flat));
+    return past < 1e-4 ? out : out < 0 ? Math.max(out, past) : Math.hypot(out, past);
+  };
   return surface;
 }
 
+// Joins soft parts into one skin: near another part, a surface moves out to a smooth fillet that both share.
+// This is for the shoulders and the hips only. Parts that just hang close to each other must stay apart.
+const fillet = y => (y > 1.2 ? 0.06 * THREE.MathUtils.smoothstep(y, 1.31, 1.41) : 0.045 * THREE.MathUtils.smoothstep(y, 0.7, 0.84) * (1 - THREE.MathUtils.smoothstep(y, 1, 1.06)));
+function fuse(own, others) {
+  const whole = (x, y, z) => {
+    const reach = Math.max(1e-6, fillet(y));
+    let sum = own.distance(x, y, z);
+    for (const other of others) { const d = other.distance(x, y, z), h = Math.max(0, reach - Math.abs(sum - d)) / reach; sum = Math.min(sum, d) - h * h * reach / 4; }
+    return sum;
+  };
+  const slope = ({ x, y, z }) => { const e = 0.002, here = whole(x, y, z); return [here, V(whole(x + e, y, z) - here, whole(x, y + e, z) - here, whole(x, y, z + e) - here).normalize()]; };
+  const surface = (angle, t, off = 0) => {
+    const base = own(angle, t), plain = own(angle, t, off), reach = fillet(base.y);
+    if (!reach) return plain;
+    const gap = Math.min(...others.map(other => other.distance(base.x, base.y, base.z))), far = Math.abs(gap);
+    if (far >= reach) return plain;
+    let normal;
+    for (let i = 0; i < 2; i++) { const [d, way] = slope(base); base.addScaledVector(way, -d); normal = way; }
+    const weight = 1 - THREE.MathUtils.smoothstep(far, reach * (gap < 0 ? 0.85 : 0.55), reach);
+    const point = plain.lerp(base.addScaledVector(normal, off), weight);
+    return Object.assign(point, { weight, normal });
+  };
+  return Object.assign(surface, { plain: own.plain, distance: own.distance });
+}
+
 // A piece of a surface. With `off` it is a panel that stands on the surface and has its own edge.
-function skin(surface, { from = -FRONT, to = FRONT * 3, top = 0, bottom = 1, off = 0, across = 22, down = 40 }) {
+function skin(surface, { from = -FRONT, to = FRONT * 3, top = 0, bottom = 1, off = 0, across = 22, down = 40, shade = () => 1 }) {
   const edge = off ? [[0, -0.002], [0, off * 0.65], [0.025, off]] : [[0, 0]];
   const steps = count => [...edge, ...Array.from({ length: count - 1 }, (_, i) => [(i + 1) / count, off]).filter(([at]) => !off || (at > 0.03 && at < 0.97)), ...edge.map(([at, height]) => [1 - at, height]).reverse()];
-  const columns = steps(across), rows = steps(down), points = [], index = [];
+  const columns = steps(across), rows = steps(down), points = [], index = [], shades = [], joined = [];
   const limit = (value, angle) => typeof value === 'function' ? value(angle) : value;
   for (const [u, high] of columns) {
     const angle = from + (to - from) * u, a = limit(top, angle), b = limit(bottom, angle);
-    for (const [v, height] of rows) points.push(...surface(angle, a + (b - a) * v, Math.min(high, height)).toArray());
+    for (const [v, height] of rows) {
+      const t = a + (b - a) * v, point = surface(angle, t, Math.min(high, height));
+      if (!off && point.weight) joined.push([shades.length, point.normal, point.weight]);
+      points.push(point.x, point.y, point.z); shades.push(shade(angle, t));
+    }
   }
   for (let i = 0; i < columns.length - 1; i++) for (let j = 0; j < rows.length - 1; j++) {
     const p = i * rows.length + j, next = p + rows.length;
@@ -43,14 +95,19 @@ function skin(surface, { from = -FRONT, to = FRONT * 3, top = 0, bottom = 1, off
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(points.length / 3 * 2), 2));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
+  const { normal } = geometry.attributes, way = V();
+  for (const [i, exact, weight] of joined) { way.fromBufferAttribute(normal, i).lerp(exact, weight).normalize(); normal.setXYZ(i, way.x, way.y, way.z); }
+  geometry.userData.shades = shades;
   return geometry;
 }
 
 // `place` adds a geometry in the suit's own space: x from its middle, y from the floor, z from its middle.
-export function buildSuit(place, { rail, bezel, cable, orange, dark, sheen, lit, amber, ink, print }) {
-  const cloth = new THREE.MeshStandardMaterial({ color: 0x74767a, roughness: 0.95, metalness: 0 });
-  const hard = new THREE.MeshStandardMaterial({ color: 0x8a8c90, roughness: 0.55, metalness: 0.05 });
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.85, metalness: 0 });
+export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen, lit, amber, ink, print }) {
+  const cloth = new THREE.MeshStandardMaterial({ color: 0x74767a, roughness: 0.95, metalness: 0, vertexColors: true });
+  const hard = new THREE.MeshStandardMaterial({ color: 0x85878c, roughness: 0.6, metalness: 0.05, vertexColors: true });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.85, metalness: 0, vertexColors: true });
+  const orange = Object.assign(paint.clone(), { vertexColors: true });
+  const waiting = [], place = (geometry, material) => { material.vertexColors ? waiting.push([geometry, material]) : put(geometry, material); };
   const gold = new THREE.MeshBasicMaterial({ color: 0x5e3f17 });
   const glint = new THREE.MeshBasicMaterial({ color: 0x8f6a35 });
 
@@ -70,27 +127,44 @@ export function buildSuit(place, { rail, bezel, cable, orange, dark, sheen, lit,
   const pad = (w, h, d, radius = 0.005) => new RoundedBoxGeometry(w, h, d, 2, radius);
   const ribs = (t, from, to, count, height) => t < from || t > to ? 0 : Math.sin((t - from) / (to - from) * Math.PI) ** 0.5 * height * Math.cos((t - from) / (to - from) * count * Math.PI * 2);
 
-  // The body, from the neck to the hips.
-  const torso = soft([
-    [0, 1.545, 0, 0.09, 0.088], [0, 1.5, 0, 0.118, 0.096], [0, 1.45, 0, 0.158, 0.106], [0, 1.38, 0, 0.176, 0.116], [0, 1.29, 0, 0.17, 0.115],
-    [0, 1.2, 0, 0.156, 0.107], [0, 1.11, 0, 0.146, 0.1], [0, 1.03, 0, 0.152, 0.104], [0, 0.95, 0, 0.148, 0.1], [0, 0.885, 0, 0.11, 0.084], [0, 0.85, 0, 0.05, 0.05],
-  ], (t, a) => 0.0022 * Math.sin(t * 46 + Math.sin(a * 2) * 2) * THREE.MathUtils.smoothstep(t, 0.4, 0.5) * (1 - THREE.MathUtils.smoothstep(t, 0.6, 0.7)), 0.86);
-  const level = y => { let low = 0, high = 1; for (let i = 0; i < 24; i++) { const middle = (low + high) / 2; if (torso(FRONT, middle).y > y) low = middle; else high = middle; } return low; };
-  place(skin(torso, { across: 34, down: 44 }), cloth);
-
-  // The chest yoke: one hard shell with a step in its lower edge.
+  // The body, from the neck to the hips, then the arms and the legs. The arms hang with a slight bend, and
+  // the cloth has ribs at the elbows and the knees, so that it can fold. All five parts join into one skin.
   const away = a => Math.abs(a - FRONT);
   const step = (value, from, to) => THREE.MathUtils.smoothstep(value, from, to);
-  const yokeEdge = a => level(1.325 + 0.045 * step(away(a), 0.32, 0.52) + 0.03 * step(away(a), 0.85, 1.1));
-  place(skin(torso, { from: FRONT - 1.12, to: FRONT + 1.12, top: level(1.512), bottom: yokeEdge, off: 0.013, across: 44, down: 16 }), hard);
-  place(skin(torso, { from: FRONT - 0.36, to: FRONT + 0.36, top: level(1.318), bottom: level(1.165), off: 0.007, across: 16, down: 10 }), hard);
+  const trunk = soft([
+    [0, 1.545, 0, 0.09, 0.088], [0, 1.5, 0, 0.112, 0.096], [0, 1.45, 0, 0.15, 0.106], [0, 1.38, 0, 0.172, 0.116], [0, 1.29, 0, 0.169, 0.115],
+    [0, 1.2, 0, 0.156, 0.107], [0, 1.11, 0, 0.146, 0.1], [0, 1.03, 0, 0.15, 0.103], [0, 0.96, 0, 0.142, 0.094], [0, 0.89, 0, 0.108, 0.072], [0, 0.835, 0, 0.066, 0.046], [0, 0.8, 0, 0.004, 0.004],
+  ], (t, a) => 0.0022 * Math.sin(t * 46 + Math.sin(a * 2) * 2) * step(t, 0.4, 0.5) * (1 - step(t, 0.6, 0.7)), 0.86);
+  const arms = [-1, 1].map(s => soft([
+    [s * 0.12, 1.445, 0, 0.05, 0.056], [s * 0.165, 1.435, 0, 0.059, 0.063], [s * 0.204, 1.392, 0, 0.061, 0.064], [s * 0.226, 1.32, 0, 0.055, 0.059], [s * 0.237, 1.24, 0.002, 0.05, 0.054],
+    [s * 0.243, 1.165, 0.008, 0.047, 0.05], [s * 0.246, 1.09, 0.022, 0.047, 0.05], [s * 0.246, 1.02, 0.042, 0.042, 0.045], [s * 0.244, 0.955, 0.062, 0.035, 0.038],
+  ], (t, a) => ribs(t, 0.5, 0.72, 6, 0.0032) + 0.0016 * Math.sin(t * 60 + Math.sin(a + s) * 2.4)));
+  const legs = [-1, 1].map(s => soft([
+    [s * 0.068, 1.02, 0, 0.074, 0.09], [s * 0.08, 0.91, 0, 0.082, 0.096], [s * 0.089, 0.8, 0.002, 0.077, 0.088], [s * 0.096, 0.7, 0.006, 0.068, 0.077], [s * 0.1, 0.61, 0.01, 0.06, 0.066],
+    [s * 0.101, 0.53, 0.004, 0.058, 0.063], [s * 0.102, 0.44, -0.006, 0.059, 0.066], [s * 0.103, 0.35, -0.01, 0.052, 0.058], [s * 0.104, 0.25, -0.01, 0.046, 0.054],
+  ], (t, a) => ribs(t, 0.4, 0.68, 7, 0.0034) + 0.002 * Math.sin(t * 52 + Math.sin(a - s) * 2.6)));
+  const upper = arm => ({ distance: (x, y, z) => y > 1.2 ? arm.distance(x, y, z) : 1 }); // Not the wrists, by the hips.
+  const torso = fuse(trunk, [...legs, ...arms.map(upper)]);
+  const level = y => { let low = 0, high = 1; for (let i = 0; i < 24; i++) { const middle = (low + high) / 2; if (trunk(FRONT, middle).y > y) low = middle; else high = middle; } return low; };
+  const levels = { yoke: [level(1.325), level(1.37), level(1.4)], reach: level(1.28) - level(1.325) };
+  const yokeEdge = a => levels.yoke[0] + (levels.yoke[1] - levels.yoke[0]) * step(away(a), 0.32, 0.52) + (levels.yoke[2] - levels.yoke[1]) * step(away(a), 0.85, 1.1);
+  // A soft shadow under an edge: dark at the edge, gone after `reach`.
+  const under = (t, edge, reach, depth = 0.5) => t < edge ? 1 : 1 - depth * (1 - step(t, edge, edge + reach));
+  place(skin(torso, { across: 40, down: 52, shade: (a, t) => (away(a) < 1.25 ? under(t, yokeEdge(a), levels.reach) : 1) }), cloth);
+
+  // The chest yoke: a hard shell with a step in its lower edge, a dark trim under it, and two slots.
+  const yoke = { from: FRONT - 1.06, to: FRONT + 1.06, top: level(1.51) };
+  place(skin(trunk, { from: FRONT - 1.09, to: FRONT + 1.09, top: level(1.5), bottom: a => yokeEdge(a) + 0.007, off: 0.0075, across: 40, down: 10 }), rubber);
+  place(skin(trunk, { ...yoke, bottom: yokeEdge, off: 0.014, across: 44, down: 16 }), hard);
+  place(skin(trunk, { from: FRONT - 0.36, to: FRONT + 0.36, top: level(1.306), bottom: level(1.165), off: 0.007, across: 16, down: 10 }), hard);
   for (const s of [-1, 1]) {
     const span = (near, far) => s < 0 ? { from: FRONT - far, to: FRONT - near } : { from: FRONT + near, to: FRONT + far };
-    // Straps over the shoulders, with a buckle on each.
-    place(skin(torso, { ...span(0.7, 0.98), top: level(1.524), bottom: level(1.405), off: 0.018, across: 8, down: 12 }), orange);
-    mount(torso, FRONT + s * 0.84, level(1.432), 0.021, pad(0.044, 0.018, 0.008, 0.003), rail);
+    // Straps over the shoulders, with a buckle on each. The collar holds their upper ends.
+    place(skin(trunk, { ...span(0.66, 0.86), top: level(1.507), bottom: level(1.412), off: 0.0175, across: 8, down: 12 }), orange);
+    mount(trunk, FRONT + s * 0.76, level(1.426), 0.0205, pad(0.04, 0.015, 0.007, 0.003), rail);
+    for (const y of [1.352, 1.343]) mount(trunk, FRONT + s * 0.17, level(y), 0.0145, pad(0.034, 0.004, 0.003, 0.001), cable);
     // Orange panels down the sides of the body.
-    place(skin(torso, { ...span(0.52, 0.78), top: a => level(1.345 + 0.01 * step(away(a), 0.5, 0.8)), bottom: level(1.115), off: 0.004, across: 8, down: 18 }), orange);
+    place(skin(trunk, { ...span(0.56, 0.76), top: a => yokeEdge(a) + 0.02, bottom: level(1.112), off: 0.005, across: 8, down: 18, shade: (a, t) => under(t, yokeEdge(a), levels.reach, 0.4) }), orange);
     // Hoses from the chest to the pack on the back.
     hose(0.0085, rubber, [s * 0.052, 1.225, 0.128], [s * 0.088, 1.205, 0.142], [s * 0.135, 1.185, 0.122], [s * 0.172, 1.2, 0.05], [s * 0.15, 1.23, -0.06]);
     between(V(s * 0.04, 1.23, 0.124), V(s * 0.064, 1.219, 0.133), long => new THREE.CylinderGeometry(0.0125, 0.0125, long, 14), rail);
@@ -111,15 +185,17 @@ export function buildSuit(place, { rail, bezel, cable, orange, dark, sheen, lit,
   place(skin(torso, { top: level(1.1), bottom: level(1.03), off: 0.009, across: 44, down: 6 }), hard);
   place(skin(torso, { top: level(1.076), bottom: level(1.054), off: 0.0125, across: 44, down: 4 }), rubber);
   for (const s of [-1, 1]) mount(torso, FRONT + s * 0.42, level(1.065), 0.0145, pad(0.034, 0.04, 0.01, 0.003), rail);
-  mount(torso, FRONT + 1.12, level(1.03), 0.018, pad(0.07, 0.085, 0.034, 0.01), cloth);
-  mount(torso, FRONT + 1.12, level(1.055), 0.0375, pad(0.07, 0.03, 0.005, 0.002), bezel);
+  mount(trunk, FRONT + 1.12, level(1.03), 0.02, pad(0.07, 0.085, 0.034, 0.01), cloth);
+  mount(trunk, FRONT + 1.12, level(1.055), 0.0395, pad(0.07, 0.03, 0.005, 0.002), bezel);
 
   // The pack on the back.
-  block(0.31, 0.46, 0.075, 0, 1.29, -0.135, hard, 0.02);
+  block(0.3, 0.41, 0.075, 0, 1.265, -0.135, hard, 0.02);
   block(0.2, 0.05, 0.06, 0, 1.54, -0.13, bezel, 0.01);
 
   // The neck ring, and the helmet that locks into it.
   const ring = (radius, height, y, material) => place(new THREE.CylinderGeometry(radius, radius, height, 48).scale(1, 1, 1.05).translate(0, y, 0), material);
+  // A collar slopes from the ring down to the yoke.
+  place(new THREE.LatheGeometry([[0.112, 1.493], [0.132, 1.489], [0.1385, 1.494], [0.1385, 1.499], [0.128, 1.517], [0.121, 1.531], [0.112, 1.533]].map(([x, y]) => new THREE.Vector2(x, y)), 56).scale(1, 1, 0.94), rubber);
   ring(0.119, 0.016, 1.528, bezel); ring(0.1235, 0.013, 1.5435, rail); ring(0.116, 0.012, 1.5555, bezel);
   for (const angle of [0.35, Math.PI - 0.35]) block(0.024, 0.026, 0.014, Math.cos(angle) * 0.123, 1.541, Math.sin(angle) * 0.13, rail, 0.003);
   const helmet = (angle, t, off = 0) => {
@@ -147,14 +223,10 @@ export function buildSuit(place, { rail, bezel, cable, orange, dark, sheen, lit,
 
   for (const s of [-1, 1]) {
     const outer = s < 0 ? 0 : Math.PI, facing = (centre, half) => ({ from: centre - half, to: centre + half });
-    // The arm hangs with a slight bend. The cloth has ribs at the elbow, so that it can fold.
-    const arm = soft([
-      [s * 0.12, 1.452, 0, 0.052, 0.056], [s * 0.168, 1.44, 0, 0.061, 0.064], [s * 0.206, 1.395, 0, 0.061, 0.064], [s * 0.226, 1.32, 0, 0.055, 0.059], [s * 0.237, 1.24, 0.002, 0.05, 0.054],
-      [s * 0.243, 1.165, 0.008, 0.047, 0.05], [s * 0.246, 1.09, 0.022, 0.047, 0.05], [s * 0.246, 1.02, 0.042, 0.042, 0.045], [s * 0.244, 0.955, 0.062, 0.035, 0.038],
-    ], (t, a) => ribs(t, 0.5, 0.72, 6, 0.0032) + 0.0016 * Math.sin(t * 60 + Math.sin(a + s) * 2.4));
-    place(skin(arm, { across: 24, down: 76 }), cloth);
-    place(skin(arm, { top: 0.13, bottom: 0.17, off: 0.005, across: 28, down: 3 }), rubber);
-    place(skin(arm, { ...facing(outer, 1.15), top: 0.19, bottom: a => 0.37 - 0.05 * (Math.abs(a - outer) / 1.15) ** 2, off: 0.009, across: 14, down: 12 }), hard);
+    const side = s < 0 ? 0 : 1, arm = fuse(arms[side], [trunk]);
+    place(skin(arm, { across: 26, down: 76, shade: (a, t) => (Math.abs(a - outer) < 1.2 ? under(t, 0.36, 0.05, 0.4) : 1) * under(t, 0.46, 0.035, 0.4) * under(1 - t, 0.075, 0.04, 0.45) }), cloth);
+    place(skin(arm, { ...facing(outer, 2), top: 0.168, bottom: 0.186, off: 0.0045, across: 36, down: 3 }), rubber);
+    place(skin(arm, { ...facing(outer, 1.15), top: 0.2, bottom: a => 0.37 - 0.05 * (Math.abs(a - outer) / 1.15) ** 2, off: 0.009, across: 14, down: 12 }), hard);
     place(skin(arm, { top: 0.425, bottom: 0.46, off: 0.004, across: 28, down: 3 }), orange);
     place(skin(arm.plain, { ...facing(outer - s * 0.5, 0.75), top: 0.565, bottom: 0.665, off: 0.011, across: 12, down: 8 }), hard);
     place(skin(arm, { top: 0.925, bottom: 0.965, off: 0.008, across: 30, down: 3 }), rail);
@@ -177,11 +249,8 @@ export function buildSuit(place, { rail, bezel, cable, orange, dark, sheen, lit,
     finger(0.0112, [0, -0.026, 0.032], [-s * 0.007, -0.056, 0.05], [-s * 0.014, -0.088, 0.052]);
 
     // The leg, with ribs above and below the knee pad.
-    const leg = soft([
-      [s * 0.066, 0.975, 0, 0.078, 0.092], [s * 0.081, 0.885, 0, 0.087, 0.099], [s * 0.092, 0.79, 0.002, 0.076, 0.088], [s * 0.097, 0.7, 0.006, 0.068, 0.077], [s * 0.1, 0.61, 0.01, 0.06, 0.066],
-      [s * 0.101, 0.53, 0.004, 0.058, 0.063], [s * 0.102, 0.44, -0.006, 0.059, 0.066], [s * 0.103, 0.35, -0.01, 0.052, 0.058], [s * 0.104, 0.25, -0.01, 0.046, 0.054],
-    ], (t, a) => ribs(t, 0.4, 0.68, 7, 0.0034) + 0.002 * Math.sin(t * 52 + Math.sin(a - s) * 2.6) * THREE.MathUtils.smoothstep(t, 0.12, 0.24));
-    place(skin(leg, { across: 26, down: 80 }), cloth);
+    const leg = fuse(legs[side], [trunk, legs[1 - side]]);
+    place(skin(leg, { across: 28, down: 84, shade: (a, t) => under(t, 0.362, 0.03, 0.4) * (away(a) < 1.05 ? under(t, 0.6, 0.04, 0.4) : 1) * under(1 - t, 0.2, 0.05, 0.5) }), cloth);
     place(skin(leg.plain, { ...facing(FRONT, 1), top: a => 0.475 + 0.02 * away(a) ** 2, bottom: a => 0.61 - 0.03 * away(a) ** 2, off: 0.012, across: 14, down: 12 }), hard);
     place(skin(leg, { top: 0.335, bottom: 0.362, off: 0.004, across: 28, down: 3 }), orange);
     // A pocket on the thigh, held by a strap.
@@ -191,13 +260,45 @@ export function buildSuit(place, { rail, bezel, cable, orange, dark, sheen, lit,
     // The boot: a shaft with two straps, a shaped foot, and a sole with treads.
     place(skin(leg, { top: a => 0.79 + 0.02 * Math.cos(a - FRONT), bottom: 1, off: 0.009, across: 28, down: 12 }), hard);
     for (const t of [0.855, 0.93]) { place(skin(leg, { top: t, bottom: t + 0.025, off: 0.013, across: 28, down: 3 }), rubber); mount(leg, FRONT + s * 0.35, t + 0.0125, 0.0145, pad(0.018, 0.02, 0.006, 0.002), rail); }
-    const side = (points, wide, bevel, material) => {
+    const profile = (points, wide, bevel, material) => {
       const shape = new THREE.Shape(); shape.moveTo(...points[0]); for (const point of points.slice(1)) point.length === 2 ? shape.lineTo(...point) : shape.quadraticCurveTo(...point); shape.closePath();
       place(new THREE.ExtrudeGeometry(shape, { depth: wide - bevel * 2, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 4, curveSegments: 10 }).translate(0, 0, -(wide - bevel * 2) / 2).rotateY(-FRONT).rotateY(s * 0.12).translate(s * 0.106, 0, 0), material);
     };
-    side([[-0.077, 0.166], [0.12, 0.166], [0.168, 0.166, 0.165, 0.195], [0.158, 0.228, 0.105, 0.238], [0.066, 0.25, 0.046, 0.268], [-0.052, 0.268], [-0.084, 0.25, -0.077, 0.166]], 0.106, 0.026, hard);
+    profile([[-0.077, 0.166], [0.12, 0.166], [0.168, 0.166, 0.165, 0.195], [0.158, 0.228, 0.105, 0.238], [0.066, 0.25, 0.046, 0.268], [-0.052, 0.268], [-0.084, 0.25, -0.077, 0.166]], 0.106, 0.026, hard);
     place(new THREE.SphereGeometry(1, 24, 16).scale(0.0525, 0.045, 0.061).translate(s * 0.104, 0.256, -0.01), hard);
-    side([[0.108, 0.17], [0.15, 0.17], [0.173, 0.172, 0.17, 0.196], [0.164, 0.215, 0.13, 0.221]], 0.1, 0.012, rubber);
-    side([[-0.084, 0.1465], [0.15, 0.1465], [0.182, 0.15, 0.178, 0.176], [-0.086, 0.176]], 0.112, 0.004, rubber);
+    profile([[0.108, 0.17], [0.15, 0.17], [0.173, 0.172, 0.17, 0.196], [0.164, 0.215, 0.13, 0.221]], 0.1, 0.012, rubber);
+    profile([[-0.084, 0.1465], [0.15, 0.1465], [0.182, 0.15, 0.178, 0.176], [-0.086, 0.176]], 0.112, 0.004, rubber);
+  }
+
+  // The room's lamps cast no shadows, so the suit carries its own: each point is darker where the other
+  // parts close it in, and a little darker underneath. This is worked out once, when the room is built.
+  const parts = [trunk, ...arms, ...legs], spot = V();
+  const closest = (x, y, z) => {
+    let d = Math.min(Math.hypot(x, (y - 1.675) * 0.96, z * 0.95) - 0.134, Math.max(Math.hypot(x, z) - 0.121, Math.abs(y - 1.54) - 0.02), Math.max(Math.abs(x) - 0.15, Math.abs(y - 1.265) - 0.205, Math.abs(z + 0.135) - 0.037));
+    spot.set(x, y, z);
+    for (const { box, distance } of parts) if (box.distanceToPoint(spot) < d) d = Math.min(d, distance(x, y, z));
+    return d;
+  };
+  for (const [geometry, material] of waiting) {
+    if (!geometry.attributes.normal) geometry.computeVertexNormals();
+    const { position, normal } = geometry.attributes, { shades } = geometry.userData, colours = new Float32Array(position.count * 3), known = new Map();
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), y = position.getY(i), z = position.getZ(i), nx = normal.getX(i), ny = normal.getY(i), nz = normal.getZ(i);
+      const key = `${Math.round(x * 2e3)},${Math.round(y * 2e3)},${Math.round(z * 2e3)},${Math.round(nx * 4)},${Math.round(ny * 4)},${Math.round(nz * 4)}`;
+      let light = known.get(key);
+      if (light === undefined) {
+        const start = closest(x, y, z);
+        let shut = 0;
+        for (const [reach, weight] of [[0.03, 0.4], [0.08, 0.36], [0.16, 0.24]]) shut += weight * Math.min(1, Math.max(0, 1 - (closest(x + nx * reach, y + ny * reach, z + nz * reach) - start) / reach));
+        light = (1 - 0.8 * Math.min(1, shut)) * (0.87 + 0.13 * Math.min(1, ny + 0.7));
+        known.set(key, light);
+      }
+      // The belt's shadow goes by height, because the skins of the body and the legs overlap there.
+      if (material === cloth && shades && y < 1.032 && Math.abs(x) < 0.18) light *= 1 - 0.5 * (1 - step(1.032 - y, 0, 0.04));
+      light = Math.max(0.14, light * (shades?.[i] ?? 1));
+      colours.set([light ** 1.15, light ** 1.07, light], i * 3);
+    }
+    geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+    put(geometry, material);
   }
 }
