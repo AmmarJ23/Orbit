@@ -52,7 +52,7 @@ export function missionRows(tasks, height = BOARD.tex[1]) {
 }
 
 export function createRoomWalls({ body, back, materials, boards, tools, tracked }) {
-  const { panel, frame, bezel, rail, cable, shell } = materials;
+  const { panel, frame, bezel, rail, cable, shell, led } = materials;
   const { INK, FONT, clip, sharpen, screenCanvas, scanlines } = tools;
   const [W, H] = BOARD.tex;
 
@@ -510,6 +510,44 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       box(0.86, 0.006, 0.16, 0, 0.0935, 0.02, cable);
       add(print('stripes', new THREE.PlaneGeometry(0.44, 0.047)), ink, -0.22, 0.05, 0.2008);
       add(print('stripes', new THREE.PlaneGeometry(0.44, 0.047)), ink, 0.22, 0.05, 0.2008);
+    }
+
+    // In both corners: a power box, where the cables from the overhead panel end.
+    for (const side of [-1, 1]) {
+      const x = side * 1.48, y = 0.172, face = 0.0775;
+      const hex = (radius, tall, dx, at) => add(new THREE.CylinderGeometry(radius, radius, tall, 6), rail, x + dx, at, 0.025);
+      // A bracket on the wall, the case, and a lid with a dark joint round it.
+      box(0.11, 0.3, 0.007, x, y, 0, bezel);
+      for (const dx of [-0.038, 0.038]) disc(0.0065, 0.005, x + dx, y - 0.133, 0.007, rail, 6);
+      box(0.15, 0.23, 0.07, x, y, 0.005, panel);
+      box(0.141, 0.221, 0.004, x, y, 0.0735, cable);
+      box(0.135, 0.215, 0.007, x, y, 0.0755, bezel);
+      const lid = face + 0.005;
+      for (const dx of [-0.0585, 0.0585]) for (const dy of [-0.0985, 0.0985]) disc(0.0048, 0.0035, x + dx, y + dy, lid, rail, 6);
+      // Each cable goes through a gland: a nut, and a sleeve that grips it.
+      for (const dx of [-0.026, 0.026]) {
+        const gx = side * 0.02 + dx;
+        hex(0.0245, 0.013, gx, y + 0.1205);
+        add(new THREE.CylinderGeometry(0.0195, 0.0225, 0.026, 18), bezel, x + gx, y + 0.139, 0.025);
+      }
+      // The light strip in its slot, then the label.
+      box(0.1, 0.017, 0.003, x, y + 0.079, lid - 0.001, cable);
+      box(0.09, 0.008, 0.003, x, y + 0.079, lid + 0.0005, led);
+      box(0.106, 0.036, 0.003, x, y + 0.045, lid - 0.001, rail);
+      add(print(side < 0 ? 'busA' : 'busB', new THREE.PlaneGeometry(0.1, 0.032)), ink, x, y + 0.045, lid + 0.0032);
+      // The isolator switch, turned to on, and a connector under a cap.
+      const sy = y - 0.014;
+      disc(0.0235, 0.004, x - 0.032, sy, lid - 0.001, yellow, 32);
+      disc(0.0165, 0.012, x - 0.032, sy, lid + 0.001, cable, 28);
+      box(0.009, 0.035, 0.013, x - 0.032, sy, lid + 0.0105, red);
+      box(0.0025, 0.01, 0.0015, x - 0.032, sy + 0.011, lid + 0.023, white);
+      box(0.044, 0.044, 0.004, x + 0.032, sy, lid - 0.001, rail);
+      disc(0.0175, 0.014, x + 0.032, sy, lid + 0.001, bezel, 24);
+      disc(0.0195, 0.007, x + 0.032, sy, lid + 0.0135, cable, 12);
+      add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0.0445, 0, 0.018], [0.053, -0.018, 0.012], [0.05, -0.036, 0.007], [0.044, -0.042, 0.002]].map(([dx, dy, dz]) => new THREE.Vector3(x + dx, sy + dy, lid + dz))), 14, 0.0014, 6), rail, 0, 0, 0);
+      // Vent slots in the lid, and cooling fins on the side that faces the room.
+      for (let i = 0; i < 4; i++) box(0.062, 0.0042, 0.002, x - 0.012, y - 0.058 - i * 0.0095, lid - 0.001, cable);
+      for (let i = 0; i < 9; i++) box(0.012, 0.005, 0.052, x - side * 0.08, y - 0.08 + i * 0.02, 0.014, rail);
     }
 
     // Left of the hatch: a space suit on its rack.

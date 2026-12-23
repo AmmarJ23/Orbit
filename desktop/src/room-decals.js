@@ -12,7 +12,7 @@ const PLACES = {
   pressure: [0, 0, 420, 420], oxygen: [430, 0, 240, 240], carbon: [680, 0, 240, 240], temperature: [930, 0, 240, 240], humidity: [1180, 0, 240, 240],
   crank: [0, 1030, 400, 400], valve: [410, 1030, 400, 400],
   warning: [0, 430, 400, 190], status: [0, 630, 560, 130], alarms: [0, 770, 1000, 110], medkit: [1010, 520, 420, 330],
-  extinguisher: [1440, 0, 600, 860], tag1: [570, 520, 210, 240], tag2: [790, 520, 210, 240], planter: [0, 890, 310, 90], day: [820, 1030, 120, 60], name: [820, 1100, 200, 60], patch: [1030, 1030, 240, 240], stripes: [430, 890, 560, 60], bottle: [1010, 860, 300, 150],
+  extinguisher: [1440, 0, 600, 860], tag1: [570, 520, 210, 240], tag2: [790, 520, 210, 240], planter: [0, 890, 310, 90], day: [820, 1030, 120, 60], name: [820, 1100, 200, 60], patch: [1030, 1030, 240, 240], busA: [820, 1170, 200, 64], busB: [820, 1240, 200, 64], stripes: [430, 890, 560, 60], bottle: [1010, 860, 300, 150],
   mask: [1320, 870, 400, 110],
 };
 // Each gauge: its scale, its coloured bands, and the reading.
@@ -114,6 +114,8 @@ const DRAW = {
   },
   day(g, w, h) { g.fillStyle = '#0d131d'; g.fillRect(0, 0, w, h); g.fillStyle = '#e6ebf3'; g.font = `bold 44px ${SANS}`; g.fillText('DAY', w / 2, h / 2 + 2); },
   name(g, w, h) { g.fillStyle = '#1b2230'; g.fillRect(0, 0, w, h); g.strokeStyle = '#8d98aa'; g.lineWidth = 3; g.strokeRect(5, 5, w - 10, h - 10); g.fillStyle = '#e6ebf3'; g.font = `bold 36px ${SANS}`; g.fillText('ORBIT', w / 2, h / 2 + 2); },
+  busA(g, w, h) { bus(g, w, h, 'BUS A'); },
+  busB(g, w, h) { bus(g, w, h, 'BUS B'); },
   // The mission patch: a planet with a ring, and a small moon.
   patch(g, w) {
     const c = w / 2, ring = (from, to) => { g.beginPath(); g.ellipse(c, c, 88, 27, -0.4, from, to); g.stroke(); };
@@ -135,6 +137,13 @@ const DRAW = {
     g.fillStyle = '#c9d0da'; g.fillRect(0, 0, w, h); g.fillStyle = '#1b2230'; g.font = `bold 32px ${SANS}`; g.fillText('1  MASK ON', w / 2, 34); g.fillText('2  OPEN VALVE', w / 2, 78);
   },
 };
+// A power box's label: the electrical hazard sign, the bus, and its voltage (the station's is 120 V).
+function bus(g, w, h, name) {
+  g.fillStyle = '#161c26'; g.fillRect(0, 0, w, h); g.strokeStyle = '#5b6678'; g.lineWidth = 3; g.strokeRect(4, 4, w - 8, h - 8);
+  g.fillStyle = '#e6b23c'; g.beginPath(); g.moveTo(37, 11); g.lineTo(63, 53); g.lineTo(11, 53); g.fill();
+  g.fillStyle = '#161c26'; g.beginPath(); g.moveTo(41, 22); g.lineTo(29, 40); g.lineTo(37, 40); g.lineTo(33, 51); g.lineTo(46, 34); g.lineTo(38, 34); g.fill();
+  g.fillStyle = '#eef1f5'; g.font = `bold 27px ${SANS}`; g.fillText(name, 130, 22); g.fillStyle = '#b7c2d3'; g.font = `bold 20px ${SANS}`; g.fillText('120 V DC', 130, 46);
+}
 function plate(g, c) {
   g.fillStyle = '#161c26'; g.beginPath(); g.arc(c, c, c, 0, Math.PI * 2); g.fill();
   g.strokeStyle = '#5b6678'; g.lineWidth = 3; g.beginPath(); g.arc(c, c, c - 14, 0, Math.PI * 2); g.stroke();

@@ -396,7 +396,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   });
 
   // Cable pairs from a plug on each side of the overhead panel, clipped along the ceiling and down the
-  // back corners into a junction box.
+  // back corners into the power boxes, which are in room-walls.js.
   for (const side of [-1, 1]) {
     // Along the canopy edge and the wall, so the middle of the ceiling stays clear. Each point has the
     // direction in which the pair lies side by side.
@@ -409,8 +409,6 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     for (const [x, z] of [[1.08, -0.112], [1.3, 0.14]]) box(0.1, 0.055, 0.03, side * x, CEILING - 0.05, z, bezel).rotation.y = side * 0.713;
     for (const z of [0.72, 1.2, 1.7]) box(0.1, 0.055, 0.03, side * 1.47, CEILING - 0.05, z, bezel);
     for (const y of [2.0, 1.3, 0.6]) box(0.112, 0.03, 0.055, side * 1.5, y, BACK - 0.026, bezel);
-    box(0.15, 0.22, 0.08, side * 1.48, 0.17, BACK - 0.04, panel);
-    box(0.12, 0.012, 0.004, side * 1.48, 0.24, BACK - 0.081, led);
   }
 
   // Terminals. Console screens sit in one shared housing: a back panel, a top cap and a bottom lip
@@ -1284,7 +1282,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     return `${states}|${offScreen()}|${states.includes('waiting') ? beat(time) : ''}`;
   }
   const walls = createRoomWalls({
-    body, boards, back: BACK, materials: { panel, frame, bezel, rail, cable, shell }, tracked: () => targetId,
+    body, boards, back: BACK, materials: { panel, frame, bezel, rail, cable, shell, led }, tracked: () => targetId,
     tools: { INK, FONT, clip, sharpen, screenCanvas, scanlines },
   });
   const displays = [
