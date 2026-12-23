@@ -366,22 +366,44 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       slab(0, 0.05, 0.004, bezel, -0.03);
       for (const { x, y } of trace(THREE.Path, W + 0.092, H + 0.092, R + 0.092).getSpacedPoints(34).slice(1)) disc(0.007, 0.006, x, middle + y, 0.062, rail, 6);
 
-      // Ribs from the hub to the rim, with the rods between them.
+      // Ribs from the gear's edge to the rim, with the rods between them. They must not show in its holes.
       const rods = [22, 62, 118, 158, 200, 240, 300, 340].map(angle => angle * Math.PI / 180);
-      for (let i = 0; i < 24; i++) { const a = (i + 0.5) * Math.PI / 12; ray(a, 0.2, reach(a) - 0.034, bar(0.009, 0.013), shell, 0.0415); }
+      for (let i = 0; i < 24; i++) { const a = (i + 0.5) * Math.PI / 12; ray(a, 0.221, reach(a) - 0.034, bar(0.009, 0.013), shell, 0.0415); }
       for (const a of rods) {
-        // The latch stands square to the rim: a block, a hook over the frame, and a roller.
+        // The latch stands square to the rim. `u` runs out over the frame (0 is the rim), `v` along the rim.
         const rim = reach(a), [x, y, e] = [Math.cos(a) * rim, Math.sin(a) * rim, 1e-4];
         const out = Math.atan2(outside(x, y + e) - outside(x, y - e), outside(x + e, y) - outside(x - e, y));
-        const latch = (from, to, make, material, z) => { const mesh = add(make(to - from), material, x + Math.cos(out) * (from + to) / 2, cy + y + Math.sin(out) * (from + to) / 2, z); mesh.rotation.z = out; };
-        latch(-0.085, -0.012, bar(0.062, 0.036), bezel, 0.066);
-        latch(-0.03, 0.075, bar(0.034, 0.02), rail, 0.0785);
-        disc(0.013, 0.012, x - Math.cos(out) * 0.05, cy + y - Math.sin(out) * 0.05, 0.0835, cable, 16);
-        // The rod runs from the gear to the block.
-        const end = [x - Math.cos(out) * 0.06, y - Math.sin(out) * 0.06], way = Math.atan2(end[1], end[0]), long = Math.hypot(...end);
-        ray(way, 0.215, long, rod(0.007), rail, 0.066);
-        ray(way, 0.29, long - 0.07, rod(0.0125), white, 0.066);
-        ray(way, 0.21, 0.25, bar(0.026, 0.02), rail, 0.068);
+        const place = (u, v) => [x + Math.cos(out) * u - Math.sin(out) * v, cy + y + Math.sin(out) * u + Math.cos(out) * v];
+        const fit = (geometry, material, u, v, z) => { const mesh = add(geometry, material, ...place(u, v), z); mesh.rotation.z = out; };
+        const block = (long, wide, deep, u, v, z, material) => fit(new THREE.BoxGeometry(long, wide, deep), material, u, v, z + deep / 2);
+        const pin = (radius, long, u, z, material, sides = 16) => fit(new THREE.CylinderGeometry(radius, radius, long, sides), material, u, 0, z);
+        const bolt = (u, v, z) => disc(0.0045, 0.004, ...place(u, v), z, rail, 6);
+        // On the hatch: a base with two cheeks, and the pin that the claw turns on.
+        block(0.084, 0.07, 0.01, -0.05, 0, 0.052, frame);
+        for (const v of [-1, 1]) {
+          block(0.05, 0.007, 0.034, -0.048, v * 0.0155, 0.061, bezel);
+          for (const u of [-0.083, -0.017]) bolt(u, v * 0.0275, 0.062);
+        }
+        pin(0.0065, 0.052, -0.042, 0.083, cable); pin(0.0095, 0.046, -0.042, 0.083, rail, 6);
+        // On the frame: a keeper with a roller, which the claw hooks over.
+        block(0.04, 0.074, 0.007, 0.05, 0, 0.061, bezel);
+        for (const v of [-1, 1]) { block(0.022, 0.007, 0.02, 0.044, v * 0.0195, 0.067, bezel); bolt(0.05, v * 0.03, 0.068); }
+        pin(0.0065, 0.05, 0.043, 0.078, orange);
+        // The claw, from the side: a tail that the rod pushes, the pivot, and the hook.
+        const claw = new THREE.Shape([[-0.09, 0.068], [-0.058, 0.068], [-0.03, 0.074], [-0.008, 0.086], [0.05, 0.0865], [0.0525, 0.071], [0.064, 0.071], [0.068, 0.088], [0.06, 0.098], [-0.03, 0.1], [-0.056, 0.094], [-0.066, 0.08], [-0.09, 0.08]].map(([u, z]) => new THREE.Vector2(u, z)));
+        fit(new THREE.ExtrudeGeometry(claw, { depth: 0.018, bevelThickness: 0.002, bevelSize: 0.002, bevelOffset: -0.002, bevelSegments: 1 }).translate(0, 0, -0.009).rotateX(Math.PI / 2), rail, 0, 0, 0);
+        block(0.022, 0.008, 0.0015, 0.018, 0, 0.0985, green); // A mark that shows it is home.
+        // The rod: a fork on the gear, a sleeve, a lock nut, and a fork on the claw's tail.
+        const [ex, ey] = place(-0.098, 0), way = Math.atan2(ey - cy, ex), long = Math.hypot(ex, ey - cy);
+        const fork = at => {
+          ray(way, at - 0.017, at + 0.017, bar(0.026, 0.022), bezel, 0.07);
+          disc(0.0075, 0.005, Math.cos(way) * at, cy + Math.sin(way) * at, 0.081, rail, 18);
+          disc(0.0035, 0.002, Math.cos(way) * at, cy + Math.sin(way) * at, 0.086, cable, 6);
+        };
+        fork(0.226); fork(long);
+        ray(way, 0.24, long - 0.014, rod(0.0065), rail, 0.07);
+        if (long > 0.38) ray(way, 0.28, long - 0.055, rod(0.0125), white, 0.07);
+        ray(way, long - 0.034, long - 0.025, length => new THREE.CylinderGeometry(0.0115, 0.0115, length, 6).rotateZ(Math.PI / 2), cable, 0.07);
       }
 
       // The ring gear, with teeth outside and holes through its web.
