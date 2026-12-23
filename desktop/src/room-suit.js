@@ -1,5 +1,5 @@
 // The space suit on its rack. It takes its shape from two films: the cloth, the hard chest yoke, the wide
-// neck ring and the chest module from Interstellar, and the slim fit, the orange panels, the helmet lamps,
+// neck ring and the chest module from Interstellar, and the slim fit, the orange panels, the helmet lamp,
 // the sun visor and the wrist computer from The Martian.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -284,16 +284,22 @@ export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen,
   opening(1.2, 0.27, 0.9, 0.006, bezel); opening(1.11, 0.305, 0.865, 0.0085, dark); opening(1.09, 0.315, 0.855, 0.0115, gold, -0.35);
   place(skin(helmet, { from: FRONT + 0.36, to: FRONT + 0.62, top: a => 0.4 + (a - FRONT - 0.36) * 0.06, bottom: a => 0.422 + (a - FRONT - 0.36) * 0.06, off: 0.013, across: 6, down: 4 }), glint);
   place(skin(helmet, { from: FRONT - 0.62, to: FRONT - 0.5, top: a => 0.57 + (a - FRONT + 0.56) * 0.2, bottom: 0.78, off: 0.0105, across: 5, down: 10 }), sheen);
-  // The orange line over the crown, the pivots, and the lamps.
+  // The orange line over the crown, and the pivots.
   for (const s of [-1, 1]) {
     place(skin(helmet, { from: FRONT + s * 0.06 - 0.05, to: FRONT + s * 0.06 + 0.05, top: 0.02, bottom: 0.255, off: 0.0025, across: 4, down: 14 }), orange);
     between(V(s * 0.122, 1.685, 0.012), V(s * 0.146, 1.685, 0.012), long => new THREE.CylinderGeometry(0.03, 0.034, long, 28), bezel);
     between(V(s * 0.14, 1.685, 0.012), V(s * 0.15, 1.685, 0.012), long => new THREE.CylinderGeometry(0.015, 0.015, long, 20), rail);
-    // A slim round lamp lies against the shell, just above the pivot.
-    const lamp = (geometry, z, material) => place(geometry.rotateX(FRONT).translate(s * 0.137, 1.725, z), material);
-    lamp(new THREE.CapsuleGeometry(0.0135, 0.05, 8, 20), 0.028, rubber);
-    lamp(new THREE.CylinderGeometry(0.0128, 0.0146, 0.012, 24), 0.0625, rail);
-    lamp(new THREE.CylinderGeometry(0.0102, 0.0102, 0.002, 24), 0.0688, lit);
+  }
+  // One pod with a camera above a lamp, on the pivot at the suit's left side.
+  {
+    const x = 0.139, y = 1.736;
+    block(0.03, 0.03, 0.05, x - 0.018, y - 0.004, 0.02, rubber, 0.006);
+    block(0.036, 0.058, 0.086, x, y, 0.028, hard, 0.011);
+    block(0.029, 0.05, 0.006, x, y, 0.0705, rubber, 0.0028);
+    const round = (front, back, long, dy, z, material, dx = 0) => place(new THREE.CylinderGeometry(front, back, long, 28).rotateX(FRONT).translate(x + dx, y + dy, z), material);
+    round(0.0118, 0.0126, 0.008, 0.0105, 0.0765, rail); round(0.0098, 0.0098, 0.002, 0.0105, 0.0802, dark); round(0.0045, 0.0045, 0.001, 0.0105, 0.0814, sheen);
+    round(0.0082, 0.0088, 0.004, -0.0142, 0.0745, rail); round(0.0066, 0.0066, 0.002, -0.0142, 0.0762, lit);
+    round(0.0014, 0.0014, 0.002, -0.0045, 0.0738, amber, 0.0112);
   }
 
   for (const s of [-1, 1]) {
