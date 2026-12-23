@@ -336,24 +336,21 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       const bevel = 0.008;
       return add(new THREE.ExtrudeGeometry(shape, { depth: depth - bevel, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1 }), material, 0, y, z);
     };
-    // The hatch, after the station's: nearly square with round corners. A hand crank turns the ring gear
-    // round the window. The gear pushes eight rods, and each rod drives a latch at the rim.
+    // The hatch works like the station's, in the shape of a tall door with round corners. A hand crank
+    // turns the ring gear round the window. The gear pushes eight rods, and each drives a latch at the rim.
     {
-      const cy = 1.16, W = 0.5, H = 0.55, R = 0.27; // Half width, half height, corner radius.
+      const middle = 1.1, W = 0.42, H = 0.88, R = 0.17; // Half width, half height, corner radius.
+      const cy = 1.3; // The window and the gear are at eye level, above the middle.
       const trace = (Kind, w, h, r) => { const path = new Kind(); path.moveTo(w - r, -h); for (const [x, y, from] of [[w - r, r - h, -0.5], [w - r, h - r, 0], [r - w, h - r, 0.5], [r - w, r - h, 1]]) path.absarc(x, y, r, from * Math.PI, (from + 0.5) * Math.PI); path.closePath(); return path; };
       const slab = (grow, depth, z, material, hole) => {
         const shape = trace(THREE.Shape, W + grow, H + grow, R + grow), bevel = 0.006;
         if (hole !== undefined) shape.holes.push(trace(THREE.Path, W + hole, H + hole, R + hole));
-        return add(new THREE.ExtrudeGeometry(shape, { depth: depth - bevel, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 14 }), material, 0, cy, z);
+        return add(new THREE.ExtrudeGeometry(shape, { depth: depth - bevel, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 14 }), material, 0, middle, z);
       };
-      // How far the rim is from the middle in a direction.
-      const reach = (angle, grow = 0) => {
-        const [w, h, r, c, s] = [W + grow, H + grow, R + grow, Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
-        const flat = Math.min(w / Math.max(c, 1e-6), h / Math.max(s, 1e-6)), [x, y] = [w - r, h - r];
-        if (flat * c <= x || flat * s <= y) return flat;
-        const along = c * x + s * y;
-        return along + Math.sqrt(along * along - x * x - y * y + r * r);
-      };
+      // The distance from a place (from the gear's middle) to the rim: less than 0 inside.
+      const outside = (x, y) => { const [dx, dy] = [Math.abs(x) - W + R, Math.abs(y + cy - middle) - H + R]; return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - R; };
+      // How far the rim is from the gear's middle in a direction.
+      const reach = angle => { let [near, far] = [0, 2]; for (let i = 0; i < 24; i++) { const half = (near + far) / 2; if (outside(Math.cos(angle) * half, Math.sin(angle) * half) < 0) near = half; else far = half; } return near; };
       // A part that lies along a ray from the middle: `from` and `to` are distances on it.
       const ray = (angle, from, to, make, material, z) => {
         const mesh = add(make(to - from), material, Math.cos(angle) * (from + to) / 2, cy + Math.sin(angle) * (from + to) / 2, z);
@@ -367,20 +364,24 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       slab(0.022, 0.03, 0, orange, 0.008); // The seal.
       slab(0, 0.036, 0, panel);
       slab(0, 0.05, 0.004, bezel, -0.03);
-      for (let i = 0; i < 28; i++) { const a = (i + 0.5) * Math.PI / 14, d = reach(a, 0.092); disc(0.007, 0.006, Math.cos(a) * d, cy + Math.sin(a) * d, 0.062, rail, 6); }
+      for (const { x, y } of trace(THREE.Path, W + 0.092, H + 0.092, R + 0.092).getSpacedPoints(34).slice(1)) disc(0.007, 0.006, x, middle + y, 0.062, rail, 6);
 
       // Ribs from the hub to the rim, with the rods between them.
-      const rods = [20, 65, 115, 160, 200, 245, 295, 340].map(angle => angle * Math.PI / 180);
-      for (let i = 0; i < 24; i++) { const a = (i + 0.5) * Math.PI / 12; ray(a, 0.2, reach(a, -0.034), bar(0.009, 0.013), shell, 0.0415); }
+      const rods = [22, 62, 118, 158, 200, 240, 300, 340].map(angle => angle * Math.PI / 180);
+      for (let i = 0; i < 24; i++) { const a = (i + 0.5) * Math.PI / 12; ray(a, 0.2, reach(a) - 0.034, bar(0.009, 0.013), shell, 0.0415); }
       for (const a of rods) {
-        const rim = reach(a);
-        ray(a, 0.215, rim - 0.05, rod(0.007), rail, 0.066);
-        ray(a, 0.3, rim - 0.12, rod(0.0125), white, 0.066);
-        ray(a, 0.21, 0.25, bar(0.026, 0.02), rail, 0.068);
-        // The latch: a block on the rim, a hook over the frame, and a roller.
-        ray(a, rim - 0.085, rim - 0.012, bar(0.062, 0.036), bezel, 0.066);
-        ray(a, rim - 0.03, rim + 0.075, bar(0.034, 0.02), rail, 0.0785);
-        disc(0.013, 0.012, Math.cos(a) * (rim - 0.05), cy + Math.sin(a) * (rim - 0.05), 0.0835, cable, 16);
+        // The latch stands square to the rim: a block, a hook over the frame, and a roller.
+        const rim = reach(a), [x, y, e] = [Math.cos(a) * rim, Math.sin(a) * rim, 1e-4];
+        const out = Math.atan2(outside(x, y + e) - outside(x, y - e), outside(x + e, y) - outside(x - e, y));
+        const latch = (from, to, make, material, z) => { const mesh = add(make(to - from), material, x + Math.cos(out) * (from + to) / 2, cy + y + Math.sin(out) * (from + to) / 2, z); mesh.rotation.z = out; };
+        latch(-0.085, -0.012, bar(0.062, 0.036), bezel, 0.066);
+        latch(-0.03, 0.075, bar(0.034, 0.02), rail, 0.0785);
+        disc(0.013, 0.012, x - Math.cos(out) * 0.05, cy + y - Math.sin(out) * 0.05, 0.0835, cable, 16);
+        // The rod runs from the gear to the block.
+        const end = [x - Math.cos(out) * 0.06, y - Math.sin(out) * 0.06], way = Math.atan2(end[1], end[0]), long = Math.hypot(...end);
+        ray(way, 0.215, long, rod(0.007), rail, 0.066);
+        ray(way, 0.29, long - 0.07, rod(0.0125), white, 0.066);
+        ray(way, 0.21, 0.25, bar(0.026, 0.02), rail, 0.068);
       }
 
       // The ring gear, with teeth outside and holes through its web.
@@ -398,46 +399,46 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
       for (const [x, long, wide] of [[-0.03, 0.17, 0.02], [0.006, 0.185, 0.007]]) add(new THREE.PlaneGeometry(wide, long).rotateZ(-0.6), sheen, x, cy, 0.0838);
       for (let i = 0; i < 12; i++) { const a = (i + 0.5) * Math.PI / 6; disc(0.006, 0.005, Math.cos(a) * 0.147, cy + Math.sin(a) * 0.147, 0.08, rail, 6); }
 
-      // The crank: a dial that says which way to turn, a folded arm, and a grip.
-      const [kx, ky] = [0.335, cy];
+      // The crank: a shaft to the gear, a dial that says which way to turn, a folded arm, and a grip.
+      const [kx, ky] = [0.262, cy - 0.262];
+      ray(-Math.PI / 4, 0.226, 0.33, rod(0.012), rail, 0.057);
       disc(0.07, 0.034, kx, ky, 0.036, bezel, 40);
       add(print('crank', new THREE.CircleGeometry(0.066, 40)), ink, kx, ky, 0.0712);
       disc(0.02, 0.034, kx, ky, 0.0705, rail, 24);
-      const ax = 0.13; // Folded flat towards the rim.
-      add(new THREE.BoxGeometry(0.15, 0.022, 0.012).translate(0.065, 0, 0), rail, kx, ky, 0.103);
+      const ax = 0.105; // Folded flat towards the rim.
+      add(new THREE.BoxGeometry(0.125, 0.022, 0.012).translate(0.0525, 0, 0), rail, kx, ky, 0.103);
       disc(0.017, 0.016, kx + ax, ky, 0.096, rail, 20);
       disc(0.0145, 0.075, kx + ax, ky, 0.112, cable, 20);
 
       // Labels stand on thin plates above the ribs.
       const notice = (name, w, h, x, y) => { box(w + 0.008, h + 0.008, 0.02, x, y, 0.036, cable); add(print(name, new THREE.PlaneGeometry(w, h)), ink, x, y, 0.0572); };
-      notice('opening', 0.14, 0.1176, 0.285, cy + 0.262);
-      notice('closing', 0.14, 0.1176, -0.285, cy + 0.262);
-      notice('warning', 0.15, 0.0713, 0.29, cy - 0.25);
+      notice('opening', 0.14, 0.1176, 0.28, cy + 0.27);
+      notice('closing', 0.14, 0.1176, -0.28, cy + 0.27);
+      notice('warning', 0.18, 0.0855, 0, cy - 0.6);
+      notice('stripes', 0.42, 0.045, 0, cy - 0.98);
       // The pressure equalization valve, closed.
-      const [vx, vy] = [-0.29, cy - 0.252];
+      const [vx, vy] = [-0.262, cy - 0.262];
       disc(0.066, 0.02, vx, vy, 0.036, rail, 36);
       add(print('valve', new THREE.CircleGeometry(0.062, 36)), ink, vx, vy, 0.0572);
       disc(0.025, 0.036, vx, vy, 0.0565, cable, 24);
       box(0.012, 0.056, 0.016, vx, vy, 0.0925, yellow).rotation.z = -0.8;
       // Grab handles above and below the window.
       for (const s of [-1, 1]) {
-        const hy = cy + s * 0.375, points = [[-0.1, 0.045], [-0.1, 0.085], [-0.082, 0.104], [0, 0.104], [0.082, 0.104], [0.1, 0.085], [0.1, 0.045]].map(([x, z]) => new THREE.Vector3(x, hy, z));
+        const hy = cy + s * 0.43, points = [[-0.1, 0.045], [-0.1, 0.085], [-0.082, 0.104], [0, 0.104], [0.082, 0.104], [0.1, 0.085], [0.1, 0.045]].map(([x, z]) => new THREE.Vector3(x, hy, z));
         add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 48, 0.011, 10), yellow, 0, 0, 0);
         for (const x of [-0.1, 0.1]) box(0.036, 0.05, 0.014, x, hy, 0.036, bezel);
       }
       // Hinges on the left.
-      for (const s of [-1, 1]) {
-        box(0.16, 0.05, 0.016, -0.53, cy + s * 0.08, 0.0625, bezel);
-        add(new THREE.CylinderGeometry(0.017, 0.017, 0.075, 18), rail, -0.565, cy + s * 0.08, 0.086);
+      for (const y of [1.7, 0.85, 0.34]) {
+        box(0.16, 0.05, 0.016, -0.45, y, 0.0625, bezel);
+        add(new THREE.CylinderGeometry(0.017, 0.017, 0.075, 18), rail, -0.485, y, 0.086);
       }
 
       // Above the hatch: lights that say closed, latched and equal pressure.
-      box(0.36, 0.1, 0.03, 0, 2.0, 0, frame);
-      add(print('status', new THREE.PlaneGeometry(0.34, 0.079)), ink, 0, 2.0, 0.0305);
-      for (const x of [-0.113, 0, 0.113]) { disc(0.013, 0.006, x, 2.013, 0.0315, bezel, 20); disc(0.0095, 0.009, x, 2.013, 0.0315, ready, 20); }
+      box(0.36, 0.1, 0.03, 0, 2.23, 0, frame);
+      add(print('status', new THREE.PlaneGeometry(0.34, 0.079)), ink, 0, 2.23, 0.0305);
+      for (const x of [-0.113, 0, 0.113]) { disc(0.013, 0.006, x, 2.243, 0.0315, bezel, 20); disc(0.0095, 0.009, x, 2.243, 0.0315, ready, 20); }
       // Below it: a step with a warning edge.
-      box(0.96, 0.3, 0.03, 0, 0.27, 0, panel);
-      for (let i = 0; i < 5; i++) box(0.6, 0.008, 0.004, 0, 0.21 + i * 0.03, 0.03, cable);
       box(0.9, 0.09, 0.2, 0, 0.046, 0, frame);
       box(0.86, 0.006, 0.16, 0, 0.0935, 0.02, cable);
       add(print('stripes', new THREE.PlaneGeometry(0.44, 0.047)), ink, -0.22, 0.05, 0.2008);
