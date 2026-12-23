@@ -287,19 +287,17 @@ export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen,
   // The orange line over the crown, and the pivots.
   for (const s of [-1, 1]) {
     place(skin(helmet, { from: FRONT + s * 0.06 - 0.05, to: FRONT + s * 0.06 + 0.05, top: 0.02, bottom: 0.255, off: 0.0025, across: 4, down: 14 }), orange);
-    between(V(s * 0.12, 1.682, 0.008), V(s * 0.1365, 1.682, 0.008), long => new THREE.CylinderGeometry(0.0255, 0.029, long, 32), bezel);
+    between(V(s * 0.12, 1.682, 0.008), V(s * 0.1365, 1.682, 0.008), long => new THREE.CylinderGeometry(s > 0 ? 0.03 : 0.0255, s > 0 ? 0.034 : 0.029, long, 32), bezel);
     between(V(s * 0.134, 1.682, 0.008), V(s * 0.139, 1.682, 0.008), long => new THREE.CylinderGeometry(0.0125, 0.0135, long, 24), rail);
   }
-  // One pod with a camera above a lamp, on the suit's left side. A pad follows the shell, and a short neck
-  // with a tilt ring holds the pod. The pod leans in, so that it stays close to the helmet.
+  // One pod with a camera above a lamp, on the pivot at the suit's left side. That pivot is wider, and a short
+  // neck with a tilt ring holds the pod against it.
   {
-    const seat = Math.PI - 0.16, curve = a => (1 - Math.min(1, Math.abs((a - seat) / 0.31)) ** 3) ** (1 / 3);
-    place(skin(helmet, { from: seat - 0.31, to: seat + 0.31, top: a => 0.39 - 0.088 * curve(a), bottom: a => 0.39 + 0.088 * curve(a), off: 0.0055, across: 24, down: 10 }), rubber);
-    const lean = new THREE.Matrix4().makeRotationZ(0.3).setPosition(0.138, 1.752, 0);
-    const pod = (geometry, material) => place(geometry.applyMatrix4(lean), material);
+    const seat = new THREE.Matrix4().makeTranslation(0.16, 1.684, 0);
+    const pod = (geometry, material) => place(geometry.applyMatrix4(seat), material);
     const plate = (w, h, d, z, material, radius) => pod(new RoundedBoxGeometry(w, h, d, 2, radius).translate(0, 0, z), material);
-    const neck = (radius, from, to, material) => pod(new THREE.CylinderGeometry(radius, radius, to - from, 32).rotateZ(FRONT).translate((from + to) / 2, -0.004, 0.022), material);
-    neck(0.0165, -0.038, -0.0215, rubber); neck(0.0185, -0.0225, -0.0195, rail); neck(0.0165, -0.0205, -0.016, rubber);
+    const neck = (radius, from, to, material) => pod(new THREE.CylinderGeometry(radius, radius, to - from, 32).rotateZ(FRONT).translate((from + to) / 2, -0.002, 0.008), material);
+    neck(0.0185, -0.0255, -0.016, rubber); neck(0.0215, -0.0222, -0.0194, rail);
     plate(0.036, 0.058, 0.086, 0.028, hard, 0.011);
     plate(0.029, 0.05, 0.006, 0.0705, rubber, 0.0028);
     const round = (front, back, long, y, z, material, x = 0) => pod(new THREE.CylinderGeometry(front, back, long, 28).rotateX(FRONT).translate(x, y, z), material);
