@@ -154,15 +154,34 @@ export function createRoomWalls({ body, back, materials, boards, tools, tracked 
     glass.userData.action = { type: kind };
     meshes[kind] = { glass, surface };
 
+    // A locker's handle: a screwed plate, a pull bar with a dark grip, a key lock below it, and a bolt that
+    // goes into a keeper on the door's edge.
+    const round = (radius, depth, x, y, z, material, sides = 20) => add(new THREE.CylinderGeometry(radius, radius, depth, sides).rotateX(Math.PI / 2), material, x, y, z + depth / 2);
+    const pull = new THREE.CatmullRomCurve3([[0.031, 0], [0.031, 0.005], [0.0285, 0.0105], [0.022, 0.012], [-0.022, 0.012], [-0.0285, 0.0105], [-0.031, 0.005], [-0.031, 0]].map(([y, z]) => new THREE.Vector3(0, y, z)), false, 'catmullrom', 0.3);
+    const handle = (x, y, edge) => {
+      box(0.042, 0.128, 0.0025, x, y, 0.027, cable);
+      add(new RoundedBoxGeometry(0.037, 0.123, 0.005, 2, 0.002), bezel, x, y, 0.0295);
+      for (const dx of [-0.0135, 0.0135]) for (const dy of [-0.0555, 0.0555]) round(0.003, 0.0015, x + dx, y + dy, 0.0315, rail, 6);
+      const bar = y + 0.014, lock = y - 0.0385;
+      for (const dy of [-0.031, 0.031]) round(0.0085, 0.0025, x, bar + dy, 0.031, rail);
+      add(new THREE.TubeGeometry(pull, 28, 0.0044, 10), rail, x, bar, 0.032);
+      add(new THREE.CylinderGeometry(0.0058, 0.0058, 0.032, 14), cable, x, bar, 0.044);
+      for (const dy of [-0.0165, 0.0165]) add(new THREE.CylinderGeometry(0.0064, 0.0064, 0.0025, 14), bezel, x, bar + dy, 0.044);
+      round(0.0088, 0.0025, x, lock, 0.031, rail, 24);
+      round(0.0062, 0.0015, x, lock, 0.033, bezel, 20);
+      box(0.0018, 0.0075, 0.001, x, lock, 0.034, cable);
+      box(edge - x - 0.022, 0.012, 0.005, (edge + x + 0.018) / 2, bar, 0.0235, rail);
+      box(0.013, 0.03, 0.0085, edge - 0.0055, bar, 0.0225, bezel);
+      for (const dy of [-0.0105, 0.0105]) round(0.0024, 0.0015, edge - 0.0055, bar + dy, 0.0305, rail, 6);
+    };
     // Lockers below the seam: two in the front bay and a tall one in each bay behind it.
     const locker = (z, y, w, h, name) => {
-      const x = at(z), latch = x + w / 2 - 0.045;
+      const x = at(z);
       box(w + 0.012, h + 0.012, 0.006, x, y, 0, cable);
       box(w, h, 0.022, x, y, 0.002, panel);
       box(w - 0.06, h - 0.06, 0.004, x, y, 0.024, shell);
       for (const dy of [-1, 1]) box(0.014, 0.05, 0.012, x - w / 2 + 0.004, y + dy * (h / 2 - 0.07), 0.018, rail);
-      box(0.034, 0.08, 0.004, latch, y, 0.028, bezel);
-      box(0.012, 0.056, 0.014, latch, y, 0.03, rail);
+      handle(x + w / 2 - 0.052, y, x + w / 2);
       for (let i = 0; i < 3; i++) box(w * 0.34, 0.006, 0.003, x, y - h / 2 + 0.06 + i * 0.016, 0.028, cable);
       label(wall, name, x, y + h / 2 - 0.08, 0.028, w > 0.4 ? 0.19 : 0.16);
     };
