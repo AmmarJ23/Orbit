@@ -248,10 +248,16 @@ export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen,
   // A mission patch and a name tag on the yoke.
   mount(trunk, FRONT + 0.33, level(1.425), 0.0145, print('patch', new THREE.CircleGeometry(0.023, 36)), ink);
   mount(trunk, FRONT - 0.34, level(1.42), 0.0145, print('name', new THREE.PlaneGeometry(0.056, 0.0168)), ink);
-  // The belt: a wide band, two buckles, and a pouch on the hip.
-  place(skin(trunk, { top: level(1.1), bottom: level(1.03), off: 0.009, across: 44, down: 6 }), hard);
-  place(skin(trunk, { top: level(1.076), bottom: level(1.054), off: 0.0125, across: 44, down: 4 }), rubber);
-  for (const s of [-1, 1]) mount(trunk, FRONT + s * 0.42, level(1.065), 0.0145, pad(0.034, 0.04, 0.01, 0.003), rail);
+  // The belt: a wide band, two buckles, and a pouch on the hip. It follows the cloth where the hips start.
+  // Points move straight out only, so its edges stay level.
+  const waist = (angle, t, off = 0) => {
+    const point = trunk.plain(angle, t), out = V(point.x / 0.15 ** 2, 0, point.z / 0.103 ** 2).normalize();
+    for (let i = 0; i < 4; i++) point.addScaledVector(out, -whole.field(point.x, point.y, point.z));
+    return point.addScaledVector(out, off);
+  };
+  place(skin(waist, { top: level(1.1), bottom: level(1.03), off: 0.009, across: 44, down: 6 }), hard);
+  place(skin(waist, { top: level(1.076), bottom: level(1.054), off: 0.0125, across: 44, down: 4 }), rubber);
+  for (const s of [-1, 1]) mount(waist, FRONT + s * 0.42, level(1.065), 0.0145, pad(0.034, 0.04, 0.01, 0.003), rail);
   mount(trunk, FRONT + 1.12, level(1.03), 0.02, pad(0.07, 0.085, 0.034, 0.01), cloth);
   mount(trunk, FRONT + 1.12, level(1.055), 0.0395, pad(0.07, 0.03, 0.005, 0.002), bezel);
 
@@ -357,8 +363,8 @@ export function buildSuit(put, { rail, bezel, cable, orange: paint, dark, sheen,
         light = (1 - 0.8 * Math.min(1, shut)) * (0.87 + 0.13 * Math.min(1, ny + 0.7));
         known.set(key, light);
       }
-      // The belt's shadow goes by height, because the skins of the body and the legs overlap there.
-      if (material === cloth && shades && y < 1.032 && Math.abs(x) < 0.18) light *= 1 - 0.5 * (1 - step(1.032 - y, 0, 0.04));
+      // The belt's shadow starts behind the belt and fades out below it, so its edge never shows.
+      if (geometry === middle && Math.abs(x) < 0.18) light *= 1 - 0.42 * step(y, 0.975, 1.035) * (1 - step(y, 1.05, 1.075));
       light = Math.max(0.14, light * (shades?.[i] ?? 1));
       colours.set([light ** 1.15, light ** 1.07, light], i * 3);
     }
