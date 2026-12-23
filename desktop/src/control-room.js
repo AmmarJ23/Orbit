@@ -133,7 +133,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const white = new THREE.MeshBasicMaterial({ color: 0xffffff }); // Knob pointers and marks.
   // Ambient strips take the Room lights setting; toneMapped off keeps them vivid.
   const led = new THREE.MeshBasicMaterial({ color: CLAUDE, toneMapped: false });
-  const ledSoft = new THREE.MeshBasicMaterial({ color: CLAUDE, transparent: true, opacity: 0.45, toneMapped: false });
+  const ledWash = new THREE.MeshBasicMaterial({ color: CLAUDE, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
   const box = (w, h, d, x, y, z, material = shell, parent = body) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z);
@@ -206,18 +206,6 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     box(0.045, 0.05, 0.045, side * 1.505, 1.72, 0.9, bezel);
   }
   box(3.16, 0.03, 0.03, 0, CEILING - 0.015, 1.405, frame);
-  // Two ceiling lights in the Room lights colour: a tube between reflectors, in a tray with end caps.
-  // The tray is thin enough for the cables to pass under it.
-  for (const x of [-0.9, 0.9]) {
-    box(0.1, 0.006, 1.6, x, CEILING - 0.003, 0.54, bezel);
-    for (const side of [-1, 1]) {
-      box(0.008, 0.016, 1.6, x + side * 0.046, CEILING - 0.008, 0.54, rail);
-      box(0.024, 0.002, 1.56, x + side * 0.027, CEILING - 0.007, 0.54, ledSoft);
-      box(0.1, 0.017, 0.03, x, CEILING - 0.0085, 0.54 + side * 0.8, bezel);
-    }
-    box(0.022, 0.01, 1.56, x, CEILING - 0.011, 0.54, led);
-  }
-
   // Canopy: six ribs from the sill to the ceiling, bowed out at mid height, so the panes are facets.
   const ribs = [-100, -60, -20, 20, 60, 100].map(deg);
   const sill = az => at(az, SILL.r, SILL.y);
@@ -274,6 +262,33 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const ceiling = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([...tops, { x: 1.7, z: REAR.z }, { x: 1.7, z: 1.48 }, { x: -1.7, z: 1.48 }, { x: -1.7, z: REAR.z }].map(({ x, z }) => new THREE.Vector2(x, z)))).rotateX(Math.PI / 2), shell);
   ceiling.position.y = CEILING;
   body.add(ceiling);
+  // A panel hangs just below the ceiling, and light in the Room lights colour spills from behind its
+  // edge. `raft` is its outline (x, z), and the wash fades from there across the ceiling.
+  const raftSide = [[0.88, -0.3], [1.42, 0.32], [1.42, 1.1], [1.27, 1.25]];
+  const raft = [...raftSide, ...raftSide.map(([x, z]) => [-x, z]).reverse()].map(([x, z]) => new THREE.Vector2(x, z));
+  const raftMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(raft), { depth: 0.011, bevelThickness: 0.006, bevelSize: 0.008, bevelSegments: 1 }).rotateX(Math.PI / 2), panel);
+  raftMesh.position.y = CEILING - 0.012;
+  body.add(raftMesh);
+  for (const [z, w] of [[0.4, 2.82], [0.85, 2.82]]) box(w, 0.002, 0.006, 0, CEILING - 0.029, z, cable);
+  const corners = raft.map((point, i) => {
+    const out = (from, to) => { const d = to.clone().sub(from).normalize(); return new THREE.Vector2(d.y, -d.x); };
+    const before = out(raft.at(i - 1), point), after = out(point, raft[(i + 1) % raft.length]);
+    const outward = before.clone().add(after).normalize();
+    return outward.divideScalar(outward.dot(before));
+  });
+  const fade = [[-0.02, 1, 1.5], [0.03, 1, 1.5], [0.042, 0.85, 1.15], [0.06, 0.52, 1], [0.085, 0.27, 1], [0.12, 0.1, 1], [0.17, 0, 1]]; // Distance from the edge, opacity, brightness.
+  const wash = { position: [], color: [], index: [] };
+  fade.forEach(([distance, opacity, bright], ring) => raft.forEach((point, i) => {
+    const n = raft.length, next = (i + 1) % n, at = ring * n;
+    wash.position.push(point.x + corners[i].x * distance, CEILING - 0.002, point.y + corners[i].y * distance);
+    wash.color.push(bright, bright, bright, opacity);
+    if (ring) wash.index.push(at - n + i, at - n + next, at + next, at - n + i, at + next, at + i);
+  }));
+  const washGeometry = new THREE.BufferGeometry();
+  washGeometry.setAttribute('position', new THREE.Float32BufferAttribute(wash.position, 3));
+  washGeometry.setAttribute('color', new THREE.Float32BufferAttribute(wash.color, 4));
+  washGeometry.setIndex(wash.index);
+  body.add(new THREE.Mesh(washGeometry, ledWash));
   const glassGeometry = new THREE.BufferGeometry();
   glassGeometry.setAttribute('position', new THREE.Float32BufferAttribute(glass, 3));
   body.add(new THREE.Mesh(glassGeometry, new THREE.MeshBasicMaterial({ color: 0x9cc8ff, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false })));
@@ -390,11 +405,11 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   // back corners into a junction box.
   for (const side of [-1, 1]) {
     const run = shift => new THREE.CatmullRomCurve3([
-      [0.5, 2.39, 0.16], [0.5, 2.412, 0.3], [0.62, 2.412, 0.5], [1.2, 2.412, 1.08], [1.42, 2.4, 1.28], [1.5, 2.3, 1.385], [1.5, 2.1, 1.395], [1.5, 1.1, 1.395], [1.5, 0.2, 1.395],
+      [0.5, 2.39, 0.16], [0.5, 2.4, 0.3], [0.62, 2.4, 0.5], [1.2, 2.4, 1.08], [1.42, 2.385, 1.28], [1.5, 2.3, 1.385], [1.5, 2.1, 1.395], [1.5, 1.1, 1.395], [1.5, 0.2, 1.395],
     ].map(([x, y, z]) => new THREE.Vector3(side * (x + shift), y, z)));
     for (const shift of [-0.026, 0.026]) body.add(new THREE.Mesh(new THREE.TubeGeometry(run(shift), 96, 0.018, 8), cable));
     box(0.14, 0.06, 0.07, side * 0.5, 2.392, 0.17, bezel);
-    for (const [x, z] of [[0.76, 0.64], [1.1, 0.98]]) box(0.1, 0.062, 0.03, side * x, CEILING - 0.031, z, bezel).rotation.y = side * Math.PI / 4;
+    for (const [x, z] of [[0.76, 0.64], [1.1, 0.98]]) box(0.1, 0.05, 0.03, side * x, CEILING - 0.05, z, bezel).rotation.y = side * Math.PI / 4;
     for (const y of [2.0, 1.3, 0.6]) box(0.112, 0.03, 0.055, side * 1.5, y, 1.394, bezel);
     box(0.15, 0.22, 0.08, side * 1.48, 0.17, 1.38, panel);
     box(0.12, 0.012, 0.004, side * 1.48, 0.24, 1.339, led);
@@ -1392,7 +1407,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
   const stripColour = new THREE.Color(CLAUDE);
   // Sunlight from the scene also reaches the shell, so the dark comes from the surfaces themselves.
   // Parts that set their own colour elsewhere (strips, lamps, screens) are left out.
-  const ownColour = new Set([led, ledSoft, launchButtonMaterial, ...buttons.map(button => button.material), ...screens.map(screen => screen.lampMaterial), ...circuits.map(({ panel }) => panel.glass.material)]);
+  const ownColour = new Set([led, ledWash, launchButtonMaterial, ...buttons.map(button => button.material), ...screens.map(screen => screen.lampMaterial), ...circuits.map(({ panel }) => panel.glass.material)]);
   const surfaces = new Map();
   body.traverse(object => {
     const material = object.isMesh ? object.material : null;
@@ -1412,7 +1427,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const strips = ramp(0, POWER.strips);
     mains = catchLevel(power - POWER.mains);
     led.color.copy(stripColour).multiplyScalar(strips);
-    ledSoft.color.copy(led.color);
+    ledWash.color.copy(led.color);
     glow.intensity = glowFull * strips;
     fill.intensity = fillFull * mains;
     const lit = POWER.dark + (1 - POWER.dark) * mains;
@@ -1505,11 +1520,11 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
 
   function setLights(mode) {
     const off = mode === 'off';
-    led.visible = ledSoft.visible = !off;
+    led.visible = ledWash.visible = !off;
     glow.visible = !off;
     const colour = LIGHTS[mode] ?? LIGHTS.amber;
     stripColour.set(colour); glow.color.set(colour);
-    if (power === Infinity) { led.color.copy(stripColour); ledSoft.color.copy(stripColour); }
+    if (power === Infinity) { led.color.copy(stripColour); ledWash.color.copy(stripColour); }
   }
 
   const raycaster = new THREE.Raycaster();
