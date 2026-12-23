@@ -1,6 +1,6 @@
 // The space suit on its rack. It takes its shape from two films: the cloth, the hard chest yoke, the wide
 // neck ring and the chest module from Interstellar, and the slim fit, the coloured panels, the helmet lamp,
-// the sun visor and the wrist computer from The Martian. The boots follow the Apollo overshoes.
+// the sun visor and the wrist computer from The Martian. The boots are the ones from Interstellar.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -158,11 +158,11 @@ function skin(surface, { from = -FRONT, to = FRONT * 3, top = 0, bottom = 1, off
 }
 
 // A foot as a surface: outlines stacked from the floor to the ankle. Each row is [height, toe, heel, widest place,
-// half width, roundness]. `ribbed` gives the same surface with upright ribs round the toe.
+// half width, roundness]. `far` is the way along the outline from the tip of the toe, for the teeth of the sole.
 function boot(s) {
   const rows = [
     [0.145, 0.182, -0.08, 0.055, 0.0535, 0.8], [0.175, 0.184, -0.081, 0.055, 0.055, 0.8], [0.197, 0.18, -0.08, 0.05, 0.055, 0.82], [0.212, 0.167, -0.078, 0.04, 0.054, 0.85],
-    [0.222, 0.146, -0.0755, 0.028, 0.0525, 0.88], [0.231, 0.118, -0.073, 0.014, 0.0515, 0.92], [0.241, 0.088, -0.071, 0.002, 0.0505, 0.96], [0.253, 0.063, -0.069, -0.007, 0.05, 1], [0.268, 0.047, -0.066, -0.01, 0.0485, 1], [0.29, 0.042, -0.064, -0.01, 0.047, 1],
+    [0.222, 0.146, -0.0755, 0.028, 0.0525, 0.88], [0.231, 0.118, -0.073, 0.014, 0.0515, 0.92], [0.241, 0.088, -0.071, 0.002, 0.0505, 0.96], [0.253, 0.064, -0.0705, -0.007, 0.0505, 1], [0.27, 0.052, -0.07, -0.01, 0.0512, 1], [0.32, 0.049, -0.069, -0.01, 0.051, 1],
   ];
   const row = y => {
     let i = 0; while (i < rows.length - 2 && y > rows[i + 1][0]) i++;
@@ -180,14 +180,10 @@ function boot(s) {
     const x = Math.sign(c) * Math.abs(c) ** power * (wide * (1 - 0.13 * low * (1 - smooth(z, -0.05, 0.055))) + off) - s * 0.007 * low * smooth(z, 0.04, 0.17);
     return V(s * 0.106 + x * Math.cos(turn) + z * Math.sin(turn), -t, z * Math.cos(turn) - x * Math.sin(turn));
   };
-  // The ribs are 11 mm apart along the outline, measured from the tip of the toe. They end under a plain edge.
-  const count = 400, reach = 1.5, along = [0];
-  for (let i = 1; i <= count; i++) along.push(along[i - 1] + surface(FRONT + reach * i / count, -0.17).distanceTo(surface(FRONT + reach * (i - 1) / count, -0.17)));
-  const ribbed = rim => (angle, t, off = 0) => {
-    const away = Math.abs(angle - FRONT), far = along[Math.min(count, Math.round(away / reach * count))];
-    return surface(angle, t, off + (off > 0 ? 0.0021 * smooth(Math.cos(far / 0.011 * Math.PI * 2), -0.3, 0.3) * (1 - smooth(away, 1.1, 1.4)) * (1 - smooth(-t, rim(angle) - 0.013, rim(angle) - 0.009)) : 0));
-  };
-  return Object.assign(surface, { ribbed });
+  const count = 400, along = [0], spot = i => surface(FRONT + Math.PI * i / count, -0.16);
+  for (let i = 1; i <= count; i++) along.push(along[i - 1] + spot(i).distanceTo(spot(i - 1)));
+  const far = angle => along[Math.min(count, Math.round(Math.abs(angle - FRONT) / Math.PI * count))];
+  return Object.assign(surface, { far });
 }
 
 // `place` adds a geometry in the suit's own space: x from its middle, y from the floor, z from its middle.
@@ -196,7 +192,7 @@ export function buildSuit(put, { rail, bezel, cable, dark, sheen, lit, amber, in
   const hard = new THREE.MeshStandardMaterial({ color: 0x85878c, roughness: 0.6, metalness: 0.05, vertexColors: true });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.85, metalness: 0, vertexColors: true });
   const blue = new THREE.MeshStandardMaterial({ color: 0x3f7ec2, roughness: 0.7, metalness: 0.05, vertexColors: true });
-  const galosh = new THREE.MeshStandardMaterial({ color: 0x33435f, roughness: 0.85, metalness: 0, vertexColors: true });
+  const edging = new THREE.MeshStandardMaterial({ color: 0x3d424c, roughness: 0.85, metalness: 0, vertexColors: true });
   const waiting = [], place = (geometry, material) => { material.vertexColors ? waiting.push([geometry, material]) : put(geometry, material); };
   const gold = new THREE.MeshBasicMaterial({ color: 0x5e3f17 });
   const glint = new THREE.MeshBasicMaterial({ color: 0x8f6a35 });
@@ -376,18 +372,26 @@ export function buildSuit(put, { rail, bezel, cable, dark, sheen, lit, amber, in
     mount(leg, outer - s * 0.45, 0.235, 0.004, pad(0.078, 0.112, 0.022, 0.008), cloth);
     mount(leg, outer - s * 0.45, 0.2, 0.0165, pad(0.08, 0.036, 0.005, 0.002), hard);
     mount(leg, outer - s * 0.45, 0.213, 0.0205, pad(0.014, 0.012, 0.004, 0.0015), rail);
-    // The boot: a soft shaft and upper in a rubber galosh with ribs round the toe, a pad on the instep, and a
-    // strap from the heel over the instep. Its place along the surface is the height, counted down from the floor.
-    place(skin(leg, { top: a => 0.79 + 0.02 * Math.cos(a - FRONT), bottom: 0.968, off: 0.009, across: 28, down: 12 }), cloth);
-    place(skin(leg, { top: 0.835, bottom: 0.862, off: 0.013, across: 28, down: 3 }), rubber);
-    mount(leg, FRONT + s * 0.35, 0.8485, 0.0145, pad(0.018, 0.022, 0.006, 0.002), rail);
-    const foot = boot(s), rim = a => 0.184 + 0.03 * (1 - step(away(a), 0.75, 1.5)), strap = a => 0.26 - 0.062 * step(away(a), 0.35, 2.7), half = a => 0.0055 + 0.002 * step(away(a), 0.5, 1.4);
-    place(skin(foot, { top: -0.286, bottom: -0.15, across: 60, down: 40, shade: (a, t) => 1 - 0.4 * (1 - step(-t - rim(a), 0, 0.018)) }), cloth);
-    place(skin(foot.ribbed(rim), { top: a => -rim(a), bottom: -0.153, off: 0.005, across: 300, down: 20 }), galosh);
-    place(skin(foot, { top: -0.1615, bottom: -0.1465, off: 0.0105, across: 80, down: 4 }), galosh);
-    place(skin(foot, { ...facing(FRONT, 0.6), top: -0.249, bottom: -0.2235, off: 0.0055, across: 14, down: 12 }), hard);
-    place(skin(foot, { top: a => -strap(a) - half(a), bottom: a => -strap(a) + half(a), off: 0.0068, across: 72, down: 4 }), rubber);
-    mount(foot, FRONT + (outer - FRONT) * 0.72, -strap(FRONT + 0.72 * (outer - FRONT)), 0.0078, pad(0.022, 0.02, 0.005, 0.002), rail);
+    // The leg ends in a quilted gaiter with a dark band at each end. It covers the top of the boot.
+    const quilt = (angle, t, off = 0) => leg(angle, t, off + (off > 0 ? 0.0013 * Math.cos(t / 0.0125 * Math.PI * 2) : 0));
+    place(skin(quilt, { top: a => 0.79 + 0.012 * Math.cos(a - FRONT), bottom: 0.945, off: 0.009, across: 32, down: 90 }), cloth);
+    for (const t of [0.822, 0.914]) {
+      place(skin(leg, { top: t, bottom: t + 0.026, off: 0.0145, across: 32, down: 4 }), rubber);
+      mount(leg, FRONT + s * 0.6, t + 0.013, 0.0155, pad(0.026, 0.014, 0.005, 0.002), edging);
+    }
+    // The boot: a soft upper with a toe cap and a heel cap, a strap over the instep, a rubber edge, and a thick
+    // sole with teeth. Its place along the surface is the height, counted down from the floor.
+    const foot = boot(s), rim = a => 0.183 + 0.008 * (1 - step(away(a), 0.6, 1.3)) + 0.006 * step(away(a), 2.1, 2.8);
+    const strap = a => 0.256 - 0.05 * step(away(a), 0.35, 2.7), tooth = a => step(Math.cos(foot.far(a) / 0.019 * Math.PI * 2), -0.45, 0.35);
+    place(skin(foot, { top: -0.31, bottom: -0.165, across: 60, down: 40, shade: (a, t) => 1 - 0.4 * (1 - step(-t - rim(a), 0, 0.015)) }), cloth);
+    place(skin(foot, { ...facing(FRONT, 1.12), top: a => -0.2255 + 0.022 * step(away(a), 0.55, 1.12), bottom: -0.175, off: 0.0035, across: 40, down: 18 }), hard);
+    place(skin(foot, { ...facing(-FRONT, 0.95), top: a => -0.236 + 0.03 * step(Math.abs(a + FRONT), 0.35, 0.95), bottom: -0.175, off: 0.0035, across: 24, down: 14 }), hard);
+    place(skin(foot, { ...facing(FRONT, 0.5), top: -0.3, bottom: -0.2325, off: 0.0045, across: 14, down: 24 }), hard);
+    place(skin(foot, { top: a => -strap(a) - 0.0065, bottom: a => -strap(a) + 0.0065, off: 0.0082, across: 72, down: 4 }), rubber);
+    mount(foot, FRONT + (outer - FRONT) * 0.72, -strap(FRONT + 0.72 * (outer - FRONT)), 0.0092, pad(0.022, 0.018, 0.005, 0.002), rail);
+    place(skin(foot, { top: a => -rim(a), bottom: -0.166, off: 0.0062, across: 80, down: 8 }), edging);
+    place(skin(foot, { top: a => -0.1715, bottom: a => -0.158 + 0.0115 * tooth(a), off: 0.0105, across: 360, down: 5 }), rubber);
+    place(skin(foot, { top: -0.165, bottom: -0.1475, off: 0.002, across: 60, down: 3 }), rubber);
   }
 
   // The room's lamps cast no shadows, so the suit carries its own: each point is darker where the other
