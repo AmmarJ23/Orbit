@@ -612,7 +612,7 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
 
   // The deck that carries the console, down to the floor. It has the console's facets, so everything
   // that holds a screen is at the screen's edges: a clamp on the deck, and a rib under it. The screens
-  // stand a little above the deck, and their cables go down through it.
+  // stand a little above the deck, and their cables run along it.
   {
     const DECK = { y: 0.8, front: 1.05, back: 1.66, wall: 1.15, thick: 0.045 };
     const ends = [edges[0] - deg(8), ...edges, edges.at(-1) + deg(8)];
@@ -626,22 +626,57 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
     const profile = new THREE.Shape([[-0.02, 0], [0.028, 0], [0.028, under - 0.18], [0.086, under - 0.03], [0.086, under], [-0.02, under]].map(([x, y]) => new THREE.Vector2(x, y)));
     profile.holes.push(new THREE.Path().absarc(0.036, under - 0.045, 0.016, 0, Math.PI * 2, true));
     const rib = new THREE.ExtrudeGeometry(profile, { depth: 0.024, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 1, curveSegments: 10 }).rotateY(-Math.PI / 2).translate(0.012, 0, 0);
+    // The screens' cables run along the deck from clamp to clamp, straight and strapped down. They lie
+    // across the view: a cable that goes in under a screen shows only its end from the seat.
+    const signal = new THREE.MeshStandardMaterial({ color: 0x0c2c66, roughness: 0.95 }); // Dark, or it looks like a light strip.
+    const power = new THREE.MeshStandardMaterial({ color: 0x090c11, roughness: 0.8 });
+    const LOOM = [[1.147, 0.0085, power], [1.122, 0.006, signal]]; // Radius round the seat, thickness, material.
     for (let i = 0; i < ends.length - 1; i++) {
       sheet([front[i], front[i + 1], back[i + 1], back[i]], above, panel);
       sheet([top[i], top[i + 1], floorLine[i + 1], floorLine[i]], seat, shell);
       if (!i || i === ends.length - 2) continue; // No screen stands on the end pieces.
       const wall = wallBetween(floorLine[i], floorLine[i + 1]), wide = floorLine[i].distanceTo(floorLine[i + 1]);
       cover(wall, 0, wide - 0.09, [0.12], 0.515, 0.42);
-      // Two cables from the screen. They bend along the deck and go down through rubber rings.
-      const middle = (ends[i] + ends[i + 1]) / 2;
-      for (const [side, out] of [[0, 1.092], [0.03, 1.12]]) {
-        const place = (radius, along, y) => at(middle, radius, y).addScaledVector(at(middle + Math.PI / 2, 1, 0), along + side - 0.05);
-        const run = [place(1.215, 0.13, 0.842), place(1.17, 0.125, 0.82), place(out + 0.018, 0.1, DECK.y + 0.006), place(out, 0.06, DECK.y + 0.005), place(out, 0.02, DECK.y + 0.008), place(out, 0.002, DECK.y), place(out, 0, DECK.y - 0.02)];
-        body.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(run), 36, 0.0065, 8), cable));
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0095, 0.004, 8, 18).rotateX(Math.PI / 2), rubber);
-        ring.position.copy(place(out, 0, DECK.y - 0.001));
-        body.add(ring);
+      for (const [radius, thick, material] of LOOM) {
+        const [a, b] = [at(ends[i], radius, 0), at(ends[i + 1], radius, 0)];
+        const run = wallBetween(a, b), long = a.distanceTo(b), y = DECK.y + 0.0055 + thick;
+        const along = (radius, length, x, material) => {
+          const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 14).rotateZ(Math.PI / 2), material);
+          mesh.position.set(x, y, 0);
+          run.add(mesh);
+        };
+        along(thick, long - 0.05, 0, material);
+        for (const end of [-1, 1]) along(thick + 0.0035, 0.016, end * (long / 2 - 0.037), bezel); // The nut where it enters the clamp.
       }
+      // Straps over both cables.
+      const [a, b] = [at(ends[i], 1.1345, 0), at(ends[i + 1], 1.1345, 0)], straps = wallBetween(a, b);
+      for (const x of [-0.25, 0.25].map(part => part * a.distanceTo(b))) {
+        box(0.016, 0.0265, 0.05, x, DECK.y + 0.0108, 0, bezel, straps);
+        box(0.016, 0.005, 0.078, x, DECK.y, 0, bezel, straps);
+        const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.004, 6), rail);
+        bolt.position.set(x, DECK.y + 0.0045, 0.032);
+        straps.add(bolt);
+      }
+      // The screen's own leads: from a junction box on the run, over the console's lip, into a socket
+      // at the foot of the screen. In this frame z is 0 at the lip.
+      const link = wallBetween(lip(ends[i]).setY(0), lip(ends[i + 1]).setY(0));
+      box(0.1, 0.031, 0.052, 0, DECK.y + 0.0135, 0.039, bezel, link);
+      box(0.088, 0.003, 0.042, 0, DECK.y + 0.0302, 0.039, frame, link);
+      box(0.1, 0.02, 0.035, 0, 0.8625, -0.0775, bezel, link); // Low, to keep clear of the soft keys.
+      const round = (radius, length, x, y, z, material, lying = false, sides = 18) => {
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, sides), material);
+        mesh.position.set(x, y, z);
+        if (lying) mesh.rotation.x = Math.PI / 2;
+        link.add(mesh);
+      };
+      for (const [x, thick, material] of [[-0.022, LOOM[0][1], power], [0.022, LOOM[1][1], signal]]) {
+        const path = [[0.83, 0.042], [0.846, 0.043], [0.869, 0.034], [0.876, 0.01], [0.868, -0.018], [0.8635, -0.036], [0.8635, -0.052]];
+        link.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path.map(([y, z]) => new THREE.Vector3(x, y, z))), 32, thick, 12), material));
+        round(thick + 0.004, 0.008, x, DECK.y + 0.0345, 0.042, bezel); // Where it leaves the box.
+        round(thick + 0.002, 0.018, x, 0.8635, -0.052, frame, true); // The plug, and its nut.
+        round(thick + 0.003, 0.006, x, 0.8635, -0.0585, rail, true, 6);
+      }
+      for (const x of [-0.043, 0.043]) round(0.0035, 0.003, x, 0.8635, -0.0595, rail, true, 6);
     }
     for (const az of edges) {
       const post = new THREE.Group();
@@ -651,8 +686,8 @@ export function createControlRoom({ scene, camera, station, centre, glowTexture,
       post.add(new THREE.Mesh(rib, frame));
       // The clamp: a screwed foot, and a block that holds the console's lip. z comes towards the seat.
       box(0.104, 0.007, 0.15, 0, DECK.y + 0.001, 0.0, frame, post);
-      box(0.06, 0.041, 0.1, 0, DECK.y + 0.0235, -0.03, bezel, post);
-      for (const x of [-0.038, 0.038]) for (const z of [0.06, 0.02]) {
+      box(0.06, 0.041, 0.124, 0, DECK.y + 0.0235, -0.018, bezel, post);
+      for (const [x, z] of [[-0.038, 0.06], [0.038, 0.06]]) {
         const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.005, 6), rail);
         bolt.position.set(x, DECK.y + 0.007, z);
         post.add(bolt);
